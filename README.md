@@ -7,7 +7,7 @@
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
 | LSPosed APK | `dev.probe.normsg`，v1.1 | 基于 Ohide v1.0 重组，保留 v4.6 原版 Comma 玻璃（APK 的 classes6/7 未替换） |
-| Zygisk 模块 | `normsg_guard_zygisk`，v1.1 | 属性转发、硬件 RTC 保活 `perf_syncd`、WebUI；不含微信侧 Hook |
+| Zygisk 模块 | `normsg_guard_zygisk`，v1.1 | 仅把面板开关转发为 `debug.normsg.*` 属性；不含微信隐藏、原生 Hook、WebUI 或保活 |
 
 发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.1>
 
@@ -32,7 +32,7 @@ UI 开关（全部可切换，保存于 SharedPreferences）：
 ## 安装
 
 1. 安装 `Ohide-phone-manager-v1.1.apk`
-2. 安装/更新 `normsg-guard-zygisk-v1.1-webui.zip` 后重启设备
+2. 安装/更新 `Ohide-props-v1.1.zip` 后重启设备
 3. LSPosed 启用 `dev.probe.normsg`，作用域至少勾选：
    - `com.coloros.phonemanager`
    - `com.coloros.familyguard`
@@ -42,7 +42,7 @@ UI 开关（全部可切换，保存于 SharedPreferences）：
 
 当前发布 APK 是在 `Ohide-v1.0.apk` 上做 APK 级补丁生成，脚本见 `public-build/build.py`，保留原 classes6/7（Real Comma 玻璃）。`panel/` 为面板源码参考。
 
-Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包（`module.prop`、`customize.sh`、`zygisk/`、`bin/`、`webroot/` 等）。
+Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包（`module.prop`、`post-fs-data.sh`、`service.sh`）。
 
 ## 许可证与致谢
 
