@@ -1,0 +1,413 @@
+==================== lines 322-420
+322:     private fun installFrameworkHooks(context: Context, classLoader: ClassLoader): Boolean {
+323:         if (!frameworkInstalled.compareAndSet(false, true)) return frameworkHideReady.get()
+324: 
+325:         val pmReady = installPackageManagerHooks(context)
+326:         installActivityManagerHooks()
+327:         val stackReady = installStackTraceHooks()
+328:         installClassLoaderToStringHooks()
+329:         val classReady = installClassLoadingHooks(classLoader)
+330:         val allReady = pmReady && stackReady && classReady
+331:         frameworkHideReady.set(allReady)
+332:         DyDexKitDiagnostics.recordInfraEvent(
+333:             event = if (allReady) "framework_hide_installed" else "framework_hide_incomplete",
+334:             feature = FEATURE_NAME,
+335:             detail = "pkg=${ModuleHidePolicy.SELF_PACKAGE_NAME} pm=$pmReady stack=$stackReady cls=$classReady classLoader=${classLoader.javaClass.simpleName}"
+336:         )
+337:         return allReady
+338:     }
+339: 
+340:     /**
+341:      * Hook `ApplicationPackageManager`（及当前宿主 `packageManager` 实际实现类），对宿主屏蔽本模块包名。
+342:      *
+343:      * Hook 点说明：
+344:      * - 目标类：`context.packageManager.javaClass`（回退 `android.app.ApplicationPackageManager`）。
+345:      * - 定位依据：Android 框架公开与稳定实现类，不依赖微信混淆符号。
+346:      * - Hook 目的：拦截包列表枚举、单包查询（含 Android 8+ `VersionedPackage` 重载）、签名校验、
+347:      *   安装来源查询、显式与隐式 Intent 组件查询及 UID 反查包名。
+348:      * - 兼容风险：部分 ROM 返回不可变 `List`，采用写时复制替换 `param.result` 防止 `UnsupportedOperationException`。
+349:      * - 失败降级：单接口 Hook 失败仅记录日志并跳过；核心 `getInstalledPackages` 与 `getPackageInfo` 缺失时返回 `false`。
+350:      *
+351:      * @param context 宿主 Context。
+352:      * @return 核心包查询隐藏 Hook（`getInstalledPackages` 与 `getPackageInfo`）均安装成功时返回 `true`。
+353:      */
+354:     private fun installPackageManagerHooks(context: Context): Boolean {
+355:         val pmClass = runCatching {
+356:             context.packageManager?.javaClass
+357:         }.getOrNull() ?: runCatching {
+358:             Class.forName("android.app.ApplicationPackageManager")
+359:         }.getOrNull() ?: return false
+360: 
+361:         val listFilterHook = object : XC_MethodHook() {
+362:             /**
+363:              * 在包列表、应用列表或组件解析结果返回后，使用写时复制过滤命中隐藏清单的条目。
+364:              *
+365:              * @param param Xposed 方法回调参数，返回值可能为只读或可变 `List`。
+366:              */
+367:             override fun afterHookedMethod(param: MethodHookParam) {
+368:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+369:                 runCatching {
+370:                     val rawList = param.result as? List<*> ?: return
+371:                     val filtered = ModuleHidePolicy.filterListCopyOnHit(rawList) { item ->
+372:                         ModuleHidePolicy.isHiddenPackageName(extractPackageNameFromPmItem(item))
+373:                     }
+374:                     if (filtered !== rawList) {
+375:                         param.result = filtered
+376:                     }
+377:                 }
+378:             }
+379:         }
+380: 
+381:         val targetQueryHook = object : XC_MethodHook() {
+382:             /**
+383:              * 在按包名或 `VersionedPackage` 查询前先用纯内存 O(1) 匹配快速过滤非隐藏包名，
+384:              * 避免高频调用触发配置读取与 ThreadLocal 查询。
+385:              *
+386:              * @param param Xposed 方法回调参数，首个参数为目标包名或 `VersionedPackage`。
+387:              */
+388:             override fun beforeHookedMethod(param: MethodHookParam) {
+389:                 val pkgArg = extractPackageNameArg(param.args) ?: return
+390:                 if (!ModuleHidePolicy.isHiddenPackageName(pkgArg)) return
+391:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+392:                 param.throwable = PackageManager.NameNotFoundException(pkgArg)
+393:             }
+394:         }
+395: 
+396:         val installerQueryHook = object : XC_MethodHook() {
+397:             /**
+398:              * 拦截 `getInstallerPackageName(String)` 对隐藏包名的探测。
+399:              *
+400:              * 按 AOSP `ApplicationPackageManager.getInstallerPackageName` 契约，包不存在时抛出
+401:              * `IllegalArgumentException` 而非未声明的受检异常 `NameNotFoundException`。
+402:              *
+403:              * @param param Xposed 方法回调参数，首个参数为目标包名。
+404:              */
+405:             override fun beforeHookedMethod(param: MethodHookParam) {
+406:                 val args = param.args
+407:                 val pkgArg = if (args.isNotEmpty()) args[0] as? String else null
+408:                 if (pkgArg == null || !ModuleHidePolicy.isHiddenPackageName(pkgArg)) return
+409:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+410:                 param.throwable = IllegalArgumentException("Unknown package: $pkgArg")
+411:             }
+412:         }
+413: 
+414:         val checkSignaturesHook = object : XC_MethodHook() {
+415:             /**
+416:              * 拦截 `checkSignatures(String, String)` 对隐藏包名的双参数签名比对。
+417:              *
+418:              * 同时检查第 1、第 2 个包名参数，命中隐藏清单时按 AOSP 契约返回
+419:              * [PackageManager.SIGNATURE_UNKNOWN_PACKAGE]，避免抛出未声明的受检异常。
+420:              *
+==================== lines 450-560
+450:             /**
+451:              * 在隐式 Intent（如 `ACTION_MAIN` / `CATEGORY_LAUNCHER`）组件查询返回后，
+452:              * 二次过滤结果列表中的隐藏包 `ResolveInfo`，补齐无显式包名时的漏网查询。
+453:              *
+454:              * @param param Xposed 方法回调参数，返回值为 `List<ResolveInfo>`。
+455:              */
+456:             override fun afterHookedMethod(param: MethodHookParam) {
+457:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+458:                 runCatching {
+459:                     val rawList = param.result as? List<*> ?: return
+460:                     val filtered = ModuleHidePolicy.filterListCopyOnHit(rawList) { item ->
+461:                         ModuleHidePolicy.isHiddenPackageName(extractPackageNameFromPmItem(item))
+462:                     }
+463:                     if (filtered !== rawList) {
+464:                         param.result = filtered
+465:                     }
+466:                 }
+467:             }
+468:         }
+469: 
+470:         val launchIntentHook = object : XC_MethodHook() {
+471:             /**
+472:              * 在查询启动 Intent 前先做隐藏包名快速过滤，仅命中模块包名时校验开关并返回 null。
+473:              *
+474:              * @param param Xposed 方法回调参数，首个参数为目标包名。
+475:              */
+476:             override fun beforeHookedMethod(param: MethodHookParam) {
+477:                 val args = param.args
+478:                 val pkgArg = if (args.isNotEmpty()) args[0] as? String else null
+479:                 if (pkgArg == null || !ModuleHidePolicy.isHiddenPackageName(pkgArg)) return
+480:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+481:                 param.result = null
+482:             }
+483:         }
+484: 
+485:         val installedPkgsHooked = hookAllByName(pmClass, "getInstalledPackages", listFilterHook)
+486:         hookAllByName(pmClass, "getInstalledPackagesAsUser", listFilterHook)
+487:         hookAllByName(pmClass, "getInstalledApplications", listFilterHook)
+488:         hookAllByName(pmClass, "getInstalledApplicationsAsUser", listFilterHook)
+489:         val pkgInfoHooked = hookAllByName(pmClass, "getPackageInfo", targetQueryHook)
+490:         hookAllByName(pmClass, "getApplicationInfo", targetQueryHook)
+491:         hookAllByName(pmClass, "getPackageUid", targetQueryHook)
+492:         hookAllByName(pmClass, "getInstallerPackageName", installerQueryHook)
+493:         hookAllByName(pmClass, "getInstallSourceInfo", targetQueryHook)
+494:         hookAllByName(pmClass, "getPackageGids", targetQueryHook)
+495:         hookAllByName(pmClass, "checkSignatures", checkSignaturesHook)
+496:         hookAllByName(pmClass, "queryIntentActivities", intentQueryHook)
+497:         hookAllByName(pmClass, "queryIntentServices", intentQueryHook)
+498:         hookAllByName(pmClass, "queryBroadcastReceivers", intentQueryHook)
+499:         hookAllByName(pmClass, "getLaunchIntentForPackage", launchIntentHook)
+500: 
+501:         hookAllByName(
+502:             pmClass,
+503:             "getPackagesForUid",
+504:             object : XC_MethodHook() {
+505:                 /**
+506:                  * 在 `getPackagesForUid` 返回后剔除隐藏包名，若全部被剔除则按 AOSP 契约返回 `null`。
+507:                  *
+508:                  * @param param Xposed 方法回调参数，返回值为 `String[]`。
+509:                  */
+510:                 override fun afterHookedMethod(param: MethodHookParam) {
+511:                     if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+512:                     runCatching {
+513:                         val raw = param.result as? Array<*> ?: return
+514:                         val filtered = raw.filterIsInstance<String>()
+515:                             .filterNot { ModuleHidePolicy.isHiddenPackageName(it) }
+516:                         if (filtered.size != raw.size) {
+517:                             param.result = if (filtered.isEmpty()) null else filtered.toTypedArray()
+518:                         }
+519:                     }
+520:                 }
+521:             }
+522:         )
+523:         return installedPkgsHooked > 0 && pkgInfoHooked > 0
+524:     }
+525: 
+526:     /**
+527:      * 从 `PackageManager` 查询参数数组中提取首个目标包名（兼容 `String` 与 Android 8+ `VersionedPackage`）。
+528:      *
+529:      * @param args Hook 回调收到的实参数组。
+530:      * @return 提取到的包名；首参非包名类型时返回 `null`。
+531:      */
+532:     private fun extractPackageNameArg(args: Array<Any?>?): String? {
+533:         if (args == null || args.isEmpty()) return null
+534:         val first = args[0] ?: return null
+535:         if (first is String) return first
+536:         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && first is VersionedPackage) {
+537:             return first.packageName
+538:         }
+539:         return null
+540:     }
+541: 
+542:     /**
+543:      * 从 `PackageManager` 返回列表的单个条目中提取所属应用包名。
+544:      *
+545:      * @param item 列表元素（`PackageInfo` / `ApplicationInfo` / `ResolveInfo`）。
+546:      * @return 提取到的包名；非支持类型时返回 `null`。
+547:      */
+548:     private fun extractPackageNameFromPmItem(item: Any?): String? {
+549:         return when (item) {
+550:             is PackageInfo -> item.packageName
+551:             is ApplicationInfo -> item.packageName
+552:             is ResolveInfo -> item.activityInfo?.packageName
+553:                 ?: item.serviceInfo?.packageName
+554:                 ?: item.providerInfo?.packageName
+555:             else -> null
+556:         }
+557:     }
+558: 
+559:     /**
+560:      * Hook `ActivityManager` 运行进程与服务枚举接口，使用写时复制过滤包含本模块包名的记录。
+==================== lines 600-660
+600:                     if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+601:                     runCatching {
+602:                         val rawList = param.result as? List<*> ?: return
+603:                         val filtered = ModuleHidePolicy.filterListCopyOnHit(rawList) { item ->
+604:                             val info = item as? ActivityManager.RunningServiceInfo ?: return@filterListCopyOnHit false
+605:                             val pkg = info.service?.packageName ?: info.process
+606:                             ModuleHidePolicy.isHiddenPackageName(pkg)
+607:                         }
+608:                         if (filtered !== rawList) {
+609:                             param.result = filtered
+610:                         }
+611:                     }
+612:                 }
+613:             }
+614:         )
+615:     }
+616: 
+617:     /**
+618:      * Hook `Thread.getStackTrace`、`Thread.getAllStackTraces`、`Throwable.getStackTrace`、
+619:      * `Log.getStackTraceString` 以及 `Throwable.printStackTrace(PrintWriter/PrintStream)`，
+620:      * 过滤调用栈与崩溃打印输出中的本模块和 Xposed/LSPosed 栈帧。
+621:      *
+622:      * @return `Thread.getStackTrace` 与 `Throwable.getStackTrace` 均安装成功时返回 `true`。
+623:      */
+624:     private fun installStackTraceHooks(): Boolean {
+625:         val stackArrayHook = object : XC_MethodHook() {
+626:             /**
+627:              * 在调用栈数组返回后剔除模块与框架栈帧，并通过线程重入守卫避免递归过滤。
+628:              *
+629:              * @param param Xposed 方法回调参数。
+630:              */
+631:             override fun afterHookedMethod(param: MethodHookParam) {
+632:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+633:                 if (stackFilterReentry.get() == true) return
+634:                 stackFilterReentry.set(true)
+635:                 try {
+636:                     @Suppress("UNCHECKED_CAST")
+637:                     val raw = param.result as? Array<StackTraceElement> ?: return
+638:                     val filtered = ModuleHidePolicy.filterStackTraceElements(raw)
+639:                     if (filtered !== raw) {
+640:                         param.result = filtered
+641:                     }
+642:                 } finally {
+643:                     stackFilterReentry.remove()
+644:                 }
+645:             }
+646:         }
+647: 
+648:         val threadStackHooked = hookAllByName(Thread::class.java, "getStackTrace", stackArrayHook)
+649:         val throwableStackHooked = hookAllByName(Throwable::class.java, "getStackTrace", stackArrayHook)
+650:         hookAllByName(
+651:             Log::class.java,
+652:             "getStackTraceString",
+653:             object : XC_MethodHook() {
+654:                 /**
+655:                  * 在 `Log.getStackTraceString` 返回后过滤包含隐藏特征的异常栈行。
+656:                  *
+657:                  * @param param Xposed 方法回调参数。
+658:                  */
+659:                 override fun afterHookedMethod(param: MethodHookParam) {
+660:                     if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+==================== lines 763-900
+763:     private fun installClassLoaderToStringHooks() {
+764:         val classLoaderToStringHook = object : XC_MethodHook() {
+765:             /**
+766:              * 在 `BaseDexClassLoader` / `DexPathList` 转字符串后移除隐藏路径条目并收紧空白分隔符。
+767:              *
+768:              * @param param Xposed 方法回调参数。
+769:              */
+770:             override fun afterHookedMethod(param: MethodHookParam) {
+771:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+772:                 val raw = param.result as? String ?: return
+773:                 val sanitized = ModuleHidePolicy.sanitizeClassLoaderString(raw)
+774:                 if (sanitized !== raw) {
+775:                     param.result = sanitized
+776:                 }
+777:             }
+778:         }
+779: 
+780:         val elementToStringHook = object : XC_MethodHook() {
+781:             /**
+782:              * 在 `DexPathList$Element.toString()` 返回后置空包含隐藏特征的单个 DEX/APK 元素。
+783:              *
+784:              * @param param Xposed 方法回调参数。
+785:              */
+786:             override fun afterHookedMethod(param: MethodHookParam) {
+787:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+788:                 val raw = param.result as? String ?: return
+789:                 val sanitized = ModuleHidePolicy.sanitizeDexPathElementString(raw)
+790:                 if (sanitized !== raw) {
+791:                     param.result = sanitized
+792:                 }
+793:             }
+794:         }
+795: 
+796:         runCatching {
+797:             Class.forName(BASE_DEX_CLASSLOADER_CLASS)
+798:         }.onSuccess { clazz ->
+799:             hookAllByName(clazz, "toString", classLoaderToStringHook)
+800:         }.onFailure {
+801:             WxLog.d(TAG, "未找到 $BASE_DEX_CLASSLOADER_CLASS，跳过 toString 隐藏: ${it.message}")
+802:         }
+803: 
+804:         runCatching {
+805:             Class.forName(DEX_PATH_LIST_CLASS)
+806:         }.onSuccess { clazz ->
+807:             hookAllByName(clazz, "toString", classLoaderToStringHook)
+808:         }.onFailure {
+809:             WxLog.d(TAG, "未找到 $DEX_PATH_LIST_CLASS，跳过 toString 隐藏: ${it.message}")
+810:         }
+811: 
+812:         runCatching {
+813:             Class.forName(DEX_PATH_ELEMENT_CLASS)
+814:         }.onSuccess { clazz ->
+815:             hookAllByName(clazz, "toString", elementToStringHook)
+816:         }.onFailure {
+817:             WxLog.d(TAG, "未找到 $DEX_PATH_ELEMENT_CLASS，跳过 toString 隐藏: ${it.message}")
+818:         }
+819:     }
+820: 
+821:     /**
+822:      * Hook `java.lang.Class.forName`（全部重载）与 `java.lang.ClassLoader.loadClass`（全部重载），
+823:      * 阻止宿主探测 Xposed/LSPosed/FrameworkBridge 与本模块类。
+824:      *
+825:      * 为避免破坏本模块自身初始化、资源布局加载（`ModuleResourceManager`）及 LSPosed 内部类加载，
+826:      * 对可信 ClassLoader 链与可信直接调用方直接放行，并通过 `classLoadReentry` 与 `runWithoutHide`
+827:      * 防止重入递归。
+828:      *
+829:      * @param hostClassLoader 微信宿主主 ClassLoader。
+830:      * @return `ClassLoader.loadClass` 隐藏钩子安装成功时返回 `true`。
+831:      */
+832:     private fun installClassLoadingHooks(hostClassLoader: ClassLoader): Boolean {
+833:         activeHostClassLoader = hostClassLoader
+834:         trustedClassLoaders = collectTrustedClassLoaders(hostClassLoader)
+835:         // 显式触发 ModuleHidePolicy <clinit> 并预热类加载判定路径，防止首次进入 Class.forName /
+836:         // ClassLoader.loadClass 回调时因延迟加载 ModuleHidePolicy 引发重入递归或 ClassCircularityError。
+837:         ModuleHidePolicy.isHiddenClassName("")
+838:         ModuleHidePolicy.isClassLoadCallerTrusted(emptyArray())
+839: 
+840:         val classLoaderLoadClassHook = object : XC_MethodHook() {
+841:             /**
+842:              * 在 `ClassLoader.loadClass` 执行前拦截宿主类加载器对隐藏类名的探测。
+843:              *
+844:              * 性能契约：冷启动与运行期 `ClassLoader.loadClass` 调用量高达数万次，因此前置执行已预热且零分配的
+845:              * [ModuleHidePolicy.isHiddenClassName] 判定；99.99% 正常宿主类直接短路返回，避免每次类加载都访问
+846:              * `ThreadLocal` 与 `PrefsManager` 同步时钟检查。
+847:              *
+848:              * @param param Xposed 方法回调参数，兼容 `(String)`、`(String, boolean)` 及 `(Module, String)` 重载。
+849:              */
+850:             override fun beforeHookedMethod(param: MethodHookParam) {
+851:                 val args = param.args
+852:                 val className = (if (args.isNotEmpty()) args[0] as? String else null)
+853:                     ?: (if (args.size > 1) args[1] as? String else null)
+854:                     ?: return
+855:                 if (!ModuleHidePolicy.isHiddenClassName(className)) return
+856:                 if (classLoadReentry.get() == true) return
+857:                 if (!ModuleSettings.moduleHideEnabled || isBypassed()) return
+858:                 val receiverLoader = param.thisObject as? ClassLoader
+859:                 if (shouldBlockClassLoad(receiverLoader)) {
+860:                     param.throwable = ClassNotFoundException(className)
+861:                 }
+862:             }
+863:         }
+864: 
+865:         return runWithoutHide {
+866:             // 不 Hook Class.forName，避免 LSPHooker 改变单参 forName 的 Reflection.getCallerClass() 加载器。
+867:             hookAllByName(ClassLoader::class.java, "loadClass", classLoaderLoadClassHook) > 0
+868:         }
+869:     }
+870: 
+871:     /**
+872:      * 收集本模块、模块资源 Context 与 Xposed/LSPosed 框架专用的可信 ClassLoader 集合。
+873:      *
+874:      * 使用引用相等集合（`IdentityHashMap`）并在遇到宿主、系统或 BootClassLoader 前终止向上遍历，
+875:      * 确保绝不会将宿主或公共系统类加载器误标为可信。
+876:      *
+877:      * @param hostClassLoader 微信宿主 ClassLoader。
+878:      * @return 只读快照形式的可信 ClassLoader 集合。
+879:      */
+880:     private fun collectTrustedClassLoaders(hostClassLoader: ClassLoader): Set<ClassLoader> {
+881:         val systemLoader = runCatching { ClassLoader.getSystemClassLoader() }.getOrNull()
+882:         val bootLoader = Any::class.java.classLoader
+883:         val collected = Collections.newSetFromMap(IdentityHashMap<ClassLoader, Boolean>())
+884: 
+885:         /**
+886:          * 将指定加载器及其非公共祖先加载器加入可信集合。
+887:          *
+888:          * @param start 起始类加载器，可为空。
+889:          */
+890:         fun addChain(start: ClassLoader?) {
+891:             var current = start
+892:             var depth = 0
+893:             while (current != null &&
+894:                 depth < MAX_CLASSLOADER_PARENT_DEPTH &&
+895:                 current !== hostClassLoader &&
+896:                 current !== systemLoader &&
+897:                 current !== bootLoader
+898:             ) {
+899:                 if (!collected.add(current)) break
+900:                 current = current.parent

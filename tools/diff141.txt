@@ -1,0 +1,224 @@
+﻿==================== customize.sh 140->141 142->159 lines
+ 
+-ui_print "- ��װ WXHelper Zygisk Hide ��������ģ�� (v1.4.0)"
++ui_print "- ��װ WXHelper Zygisk Hide ��������ģ�� (v1.4.1)"
+ ui_print "- Ĭ��������: com.tencent.mm / com.mfxiao.wxhelper������������������ж�أ�"
+ 
+-backup_and_set_denylist() {
+-  TARGET_VAL="$1"
+-  OPT_FILE="$ZYGISKSU_DIR/denylist_enforce"
+-  OPT_BAK="$ZYGISKSU_DIR/.wxhelper_denylist_enforce.bak"
++backup_and_set_opt() {
++  OPT_NAME="$1"
++  TARGET_VAL="$2"
++  OPT_FILE="$ZYGISKSU_DIR/$OPT_NAME"
++  OPT_BAK="$ZYGISKSU_DIR/.wxhelper_${OPT_NAME}.bak"
+ 
+   printf "%s" "$TARGET_VAL" > "$OPT_FILE" 2>/dev/null
++}
++
++backup_and_set_denylist() {
++  TARGET_VAL="$1"
++  backup_and_set_opt "denylist_enforce" "$TARGET_VAL"
+ 
+     esac
++  fi
++}
++
++# ���� A������ԭ���� UM=2���¹ر������ڴ� (memory_type=0) ������������ (linker=0)�������������ؼ���������쳣��
++disable_anon_mem_and_builtin_linker() {
++  backup_and_set_opt "memory_type" "0"
++  backup_and_set_opt "linker" "0"
++  if [ -x "$ZYGISKD_BIN" ]; then
++    "$ZYGISKD_BIN" memory-type default >/dev/null 2>&1 || true
++    "$ZYGISKD_BIN" linker system >/dev/null 2>&1 || true
+   fi
+   ui_print "!"
+-  ui_print "! [�������] ��⵽ Zygisk Next������Ķ� memory_type �����ڴ����ã�:"
++  ui_print "! [�������] ��⵽ Zygisk Next:"
+   if [ "$CHOSEN_MODE" = "1" ]; then
+     backup_and_set_denylist "2"
+-    ui_print "! ��ѡ�񷽰� A: /data/adb/zygisksu/denylist_enforce = 2 (����ԭ���� UM)"
+-    ui_print "! ���� App �� LSPosed ģ����΢�Ű���ģ�������������"
++    disable_anon_mem_and_builtin_linker
++    ui_print "! ��ѡ�񷽰� A: denylist_enforce=2 (����ԭ���� UM)�����ѹر������ڴ� (0) ������������ (0)"
++    ui_print "! ���� App �� LSPosed ģ�顢����У԰��΢�Ű���ģ�������������"
+   fi
+-  ui_print "! ж�ر�ģ��ʱ���Զ��ָ�ԭ�е� denylist_enforce ����"
++  ui_print "! ж�ر�ģ��ʱ���Զ��ָ�ԭ�е� Zygisk Next ����"
+   ui_print "!"
+==================== post-fs-data.sh 140->141 61->76 lines
+ 
+-OPT_FILE="$ZYGISKSU_DIR/denylist_enforce"
+-OPT_BAK="$ZYGISKSU_DIR/.wxhelper_denylist_enforce.bak"
++sync_opt_file() {
++  OPT_NAME="$1"
++  TARGET_VAL="$2"
++  OPT_FILE="$ZYGISKSU_DIR/$OPT_NAME"
++  OPT_BAK="$ZYGISKSU_DIR/.wxhelper_${OPT_NAME}.bak"
+ 
+-if [ -f "$OPT_FILE" ] && [ ! -f "$OPT_BAK" ]; then
+-  cat "$OPT_FILE" > "$OPT_BAK" 2>/dev/null
+-fi
++  if [ -f "$OPT_FILE" ] && [ ! -f "$OPT_BAK" ]; then
++    cat "$OPT_FILE" > "$OPT_BAK" 2>/dev/null
++  fi
++  CURRENT_VAL="$(read_trimmed_file "$OPT_FILE")"
++  if [ "$CURRENT_VAL" != "$TARGET_VAL" ]; then
++    printf "%s" "$TARGET_VAL" > "$OPT_FILE" 2>/dev/null
++  fi
++}
+ 
+ # ͬʱ���´��������������е� zygiskd �ػ����̣��������� post-fs-data.sh �� zygisksu ����Ⱥ�˳������
+-CURRENT_VAL="$(read_trimmed_file "$OPT_FILE")"
+-if [ "$CURRENT_VAL" != "$TARGET_DENYLIST" ]; then
+-  printf "%s" "$TARGET_DENYLIST" > "$OPT_FILE" 2>/dev/null
++sync_opt_file "denylist_enforce" "$TARGET_DENYLIST"
++
++if [ "$TARGET_DENYLIST" = "2" ]; then
++  # ���� A������ԭ���� UM=2���¹ر������ڴ� (0) ������������ (0)������������� App ��������ء�
++  sync_opt_file "memory_type" "0"
++  sync_opt_file "linker" "0"
+ fi
+     1) "$ZYGISKD_BIN" enforce-denylist enabled >/dev/null 2>&1 || true ;;
+-    2) "$ZYGISKD_BIN" enforce-denylist just_umount >/dev/null 2>&1 || true ;;
++    2)
++      "$ZYGISKD_BIN" enforce-denylist just_umount >/dev/null 2>&1 || true
++      "$ZYGISKD_BIN" memory-type default >/dev/null 2>&1 || true
++      "$ZYGISKD_BIN" linker system >/dev/null 2>&1 || true
++      ;;
+   esac
+==================== service.sh 140->141 41->41 lines
+==================== uninstall.sh 140->141 51->56 lines
+ 
+-restore_denylist_opt() {
+-  OPT_FILE="$ZYGISKSU_DIR/denylist_enforce"
+-  OPT_BAK="$ZYGISKSU_DIR/.wxhelper_denylist_enforce.bak"
++restore_zygisk_opt() {
++  OPT_NAME="$1"
++  OPT_FILE="$ZYGISKSU_DIR/$OPT_NAME"
++  OPT_BAK="$ZYGISKSU_DIR/.wxhelper_${OPT_NAME}.bak"
+ 
+     if [ -x "$ZYGISKD_BIN" ]; then
+-      case "$BAK_VAL" in
+-        0) "$ZYGISKD_BIN" enforce-denylist disabled >/dev/null 2>&1 || true ;;
+-        1) "$ZYGISKD_BIN" enforce-denylist enabled >/dev/null 2>&1 || true ;;
+-        2) "$ZYGISKD_BIN" enforce-denylist just_umount >/dev/null 2>&1 || true ;;
++      case "${OPT_NAME}:${BAK_VAL}" in
++        denylist_enforce:0) "$ZYGISKD_BIN" enforce-denylist disabled >/dev/null 2>&1 || true ;;
++        denylist_enforce:1) "$ZYGISKD_BIN" enforce-denylist enabled >/dev/null 2>&1 || true ;;
++        denylist_enforce:2) "$ZYGISKD_BIN" enforce-denylist just_umount >/dev/null 2>&1 || true ;;
++        memory_type:0) "$ZYGISKD_BIN" memory-type default >/dev/null 2>&1 || true ;;
++        memory_type:1) "$ZYGISKD_BIN" memory-type anonymous >/dev/null 2>&1 || true ;;
++        linker:0) "$ZYGISKD_BIN" linker system >/dev/null 2>&1 || true ;;
++        linker:1) "$ZYGISKD_BIN" linker builtin >/dev/null 2>&1 || true ;;
+       esac
+   fi
+-  # �Ƴ��ɰ汾��������� memory_type �����ļ������Ķ��û���ǰ�����ڴ����á�
+-  rm -f "$ZYGISKSU_DIR/.wxhelper_memory_type.bak" 2>/dev/null
+ }
+ 
+-restore_denylist_opt
++restore_zygisk_opt "denylist_enforce"
++restore_zygisk_opt "memory_type"
++restore_zygisk_opt "linker"
+ rm -rf "$PERSIST_DIR" 2>/dev/null
+==================== bin/wxh_ctl.sh 140->141 566->595 lines
+     printf '%s' "$NEW_MODE" > "$OPT_FILE" 2>/dev/null
++
++    if [ "$NEW_MODE" = "2" ]; then
++      # ���� A ��ͬ���ر������ڴ� (0) ������������ (0)�������������Ӧ�ô�����ؼ�⡣
++      for SUB_OPT in memory_type linker; do
++        SUB_FILE="$ZYGISKSU_DIR/$SUB_OPT"
++        SUB_BAK="$ZYGISKSU_DIR/.wxhelper_${SUB_OPT}.bak"
++        if [ -f "$SUB_FILE" ] && [ ! -f "$SUB_BAK" ]; then
++          cat "$SUB_FILE" > "$SUB_BAK" 2>/dev/null
++        fi
++        printf '0' > "$SUB_FILE" 2>/dev/null
++      done
++    fi
++
+     if [ -x "$ZYGISKD_BIN" ]; then
+         fi
++        "$ZYGISKD_BIN" memory-type default >/dev/null 2>&1 || true
++        "$ZYGISKD_BIN" linker system >/dev/null 2>&1 || true
+       fi
+   ACTUAL_ENFORCE="$(read_trimmed "$ZYGISKSU_DIR/denylist_enforce")"
++  ACTUAL_MEM="$(read_trimmed "$ZYGISKSU_DIR/memory_type")"
++  ACTUAL_LNK="$(read_trimmed "$ZYGISKSU_DIR/linker")"
+   if [ -x "$ZYGISKD_BIN" ]; then
+     LIVE_VAL="$(extract_zn_field "$ZN_NOW" "enforce_denylist" | tr -dc '0-9')"
++    LIVE_MEM="$(extract_zn_field "$ZN_NOW" "memory_type" | tr -dc '0-9')"
++    LIVE_LNK="$(extract_zn_field "$ZN_NOW" "linker" | tr -dc '0-9')"
+     [ -n "$LIVE_VAL" ] && ACTUAL_ENFORCE="$LIVE_VAL"
++    [ -n "$LIVE_MEM" ] && ACTUAL_MEM="$LIVE_MEM"
++    [ -n "$LIVE_LNK" ] && ACTUAL_LNK="$LIVE_LNK"
+   fi
+   [ -z "$ACTUAL_ENFORCE" ] && ACTUAL_ENFORCE="-1"
+-
+-  printf '{"ok":true,"mode":"%s","appliedLive":%s,"actualEnforce":%s}\n' \
+-    "$NEW_MODE" "$APPLIED_LIVE" "$ACTUAL_ENFORCE"
++  [ -z "$ACTUAL_MEM" ] && ACTUAL_MEM="-1"
++  [ -z "$ACTUAL_LNK" ] && ACTUAL_LNK="-1"
++
++  printf '{"ok":true,"mode":"%s","appliedLive":%s,"actualEnforce":%s,"actualMemoryType":%s,"actualLinker":%s}\n' \
++    "$NEW_MODE" "$APPLIED_LIVE" "$ACTUAL_ENFORCE" "$ACTUAL_MEM" "$ACTUAL_LNK"
+ }
+   MISMATCH=0
+-  if [ "$ZN_PRESENT" -eq 1 ] && [ "$DESIRED_MODE" != "none" ] && [ "$ZN_ENFORCE" != "$DESIRED_MODE" ]; then
+-    MISMATCH=1
++  if [ "$ZN_PRESENT" -eq 1 ] && [ "$DESIRED_MODE" != "none" ]; then
++    if [ "$ZN_ENFORCE" != "$DESIRED_MODE" ]; then
++      MISMATCH=1
++    elif [ "$DESIRED_MODE" = "2" ] && { [ "$ZN_MEMTYPE" = "1" ] || [ "$ZN_LINKER" = "1" ]; }; then
++      # ���� A Ҫ��ͬʱ�ر������ڴ� (0) ������������ (0)������ⲿ���´����ǳ�ͻ��
++      MISMATCH=1
++    fi
+   fi
+   KA_ENABLED=0; [ -f "$KEEPALIVE_DIR/active.flag" ] && KA_ENABLED=1
++  KA_SILENT_REVIVE=0; [ -f "$KEEPALIVE_DIR/silent_revive.flag" ] && KA_SILENT_REVIVE=1
+   KA_RUNNING=0
+     "$WX_INSTALLED" "$(json_escape "$WX_VER_NAME")" "$WX_VER_CODE" "$WX_MAIN_PIDS" "$WX_SUB_CNT"
+-  printf '"keepAlive":{"installed":%s,"enabled":%s,"running":%s,"pid":%s,"state":%s}' \
+-    "$KA_INSTALLED" "$KA_ENABLED" "$KA_RUNNING" "$KA_PID" "$KA_STATE_RAW"
++  printf '"keepAlive":{"installed":%s,"enabled":%s,"silentRevive":%s,"running":%s,"pid":%s,"state":%s}' \
++    "$KA_INSTALLED" "$KA_ENABLED" "$KA_SILENT_REVIVE" "$KA_RUNNING" "$KA_PID" "$KA_STATE_RAW"
+   printf '}\n'
+==================== webroot/index.html 140->141 887->888 lines
+       <div class="kv">
+-        <div class="k">�����ڴ� / Linker��ֻ����</div>
++        <div class="k">�����ڴ� / Linker</div>
+         <div class="v" id="kvMemLinker">--</div>
+           <div class="radio-title">���� A������ԭ���� (UM=2)</div>
+-          <div class="radio-desc">�������� App �� LSPosed ģ�飬������������Զ� DLCLOSE �����ж�ء�</div>
++          <div class="radio-desc">�������� App �� LSPosed ģ�飬���Զ��ر������ڴ� (0) ������������ (0) �Լ�������У԰��Ӧ�á�</div>
+         </div>
+           <div class="radio-title">���� B��ǿ���ų��б� (DE=1)</div>
+-          <div class="radio-desc">���׸�������������� KSU �����û���Ϊ΢���� WXHelper �رա�ж��ģ�项��</div>
++          <div class="radio-desc">��ʹ���������ڴ���������������Ҳ�ܶ�δ��Ȩ App ��ע�룻���� KSU Ϊ΢�š�WXHelper �����ģ���Ӧ�ùرա�ж��ģ�项��</div>
+         </div>
+     <div class="hint-box" id="strategyHint">
+-      �����Ѷ����־û��� <code>/data/adb/.wxhelper_zygisk/</code>��ģ�鸲����������ʧ���л�ʱͨ�� <code>zygiskd</code> ʵʱ�·���ͬ���������ã��ұ��汾�����޸� <code>memory_type</code>�������ڴ棩��
++      �����Ѷ����־û��� <code>/data/adb/.wxhelper_zygisk/</code>��ģ�鸲����������ʧ���л����� A ʱ���Զ��ر������ڴ���������������
+     </div>
+ 
+-  $("subHeader").textContent = (mod.version || "v1.4.0") + " �� ģ�� ID: " + (mod.id || "wxhelper_zygisk_hide");
++  $("subHeader").textContent = (mod.version || "v1.4.1") + " �� ģ�� ID: " + (mod.id || "wxhelper_zygisk_hide");
+ 
+       "�ѱ������Ϊ��" + formatDesired(zn.desiredMode).replace("������", "") +
+-      "������ Zygisk Next ��ǰʵ����ЧΪ��" + formatEnforce(zn.enforceDenylist) + "��" + hints;
++      "������ Zygisk Next ��ǰʵ��״̬Ϊ��" + formatEnforce(zn.enforceDenylist) +
++      " / " + memText + " / " + lnkText + "��" + hints;
+     alertEl.classList.remove("hidden");
+     $("strategyHint").innerHTML =
+-      "��ǰΪ<b>���� B��ǿ���ų� DE=1��</b>����ȷ���� KernelSU ������ �� �����û�����Ϊ <code>com.tencent.mm</code> �� <code>com.mfxiao.wxhelper</code> �رա�ж��ģ�项������΢���޷������κ�ģ�顣";
++      "��ǰΪ<b>���� B��ǿ���ų� DE=1��</b>����ʹ���������ڴ� (1) ������������ (1)��Ҳ���� KSU Ϊ����У԰�ȷ�� App ���֡�ж��ģ�项ʵ����ע�룻��ȷ����Ϊ <code>com.tencent.mm</code>��<code>com.mfxiao.wxhelper</code> ������ LSPosed �� App �رա�ж��ģ�项��";
+   } else if (zn.desiredMode === "none") {
+     $("strategyHint").innerHTML =
+-      "��ǰΪ<b>���ӹ�ģʽ</b>������������ʱ������Ķ� <code>denylist_enforce</code> �� <code>memory_type</code>����ȫ���� Zygisk Next ���й����";
++      "��ǰΪ<b>���ӹ�ģʽ</b>������������ʱ������Ķ� <code>denylist_enforce</code>��<code>memory_type</code> �� <code>linker</code>����ȫ���� Zygisk Next ���й����";
+   } else {
+     $("strategyHint").innerHTML =
+-      "��ǰΪ<b>���� A������ԭ���� UM=2��</b>���������� App �� LSPosed ģ�飻������ģ���ڷ���������̻��Զ� <code>DLCLOSE</code> �����ж�أ��Ҳ����޸� <code>memory_type</code>��";
++      "��ǰΪ<b>���� A������ԭ���� UM=2��</b>�����Զ��ر������ڴ� (0) ������������ (0) �Լ�������У԰��Ӧ�ã�������ģ�飨���º�ģ�飩��������´������ǣ��Ϸ�����ʾ��ͻ��֧��һ�����¹رա�";
+   }

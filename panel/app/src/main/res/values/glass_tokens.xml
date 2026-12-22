@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Comma liquid glass colour tokens (day). token_bg_primary is the page colour the glass sits on;
+     the other two feed the rim light and edge line of the material. -->
+<resources>
+    <color name="token_bg_primary">#FFFFFF</color>
+    <color name="token_glass_rim">#FFFFFFFF</color>
+    <color name="token_glass_line">#52000000</color>
+    <color name="token_glass_tint_lens">#00FFFFFF</color>
+</resources>

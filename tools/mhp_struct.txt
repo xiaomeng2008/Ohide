@@ -1,0 +1,48 @@
+size 31281 lines 957
+22:     const val SELF_PACKAGE_NAME: String = BuildConfig.APPLICATION_ID
+28:     private val hiddenPackageNames: Set<String> = setOf(
+50:     private val hiddenClassPrefixes: List<String> = listOf(
+65:     private val hiddenClassLoadPrefixes: List<String> = listOf(
+80:     private val trustedClassLoadCallerPrefixes: List<String> = listOf(
+89:     private val hiddenTextMarkers: List<String> = listOf(
+106:     fun isHiddenPackageName(packageName: String?): Boolean {
+122:     fun isHiddenCheckSignaturesArgs(firstPackage: String?, secondPackage: String?): Boolean {
+137:     fun isHiddenIntentTarget(
+157:     fun <T> filterListCopyOnHit(items: List<T>?, shouldRemove: (T) -> Boolean): List<T>? {
+186:     fun isWcProbeClientCheckSignature(method: Method): Boolean {
+200:     fun isWcProbePackageAddedSignature(method: Method): Boolean {
+215:     fun isValidWcProbeNativeMethod(method: Method, normsgPackagePrefix: String): Boolean {
+227:     fun isNormsgListCallbackSignature(method: Method): Boolean {
+237:     fun isNormsgLabelCallbackSignature(method: Method): Boolean {
+252:     fun isValidNormsgCallbackMethod(method: Method, normsgPackagePrefix: String): Boolean {
+263:     fun isValidTinkerProtectMethod(method: Method): Boolean {
+276:     fun isHiddenStackClassName(className: String?): Boolean {
+292:     fun filterStackTraceElements(elements: Array<StackTraceElement>?): Array<StackTraceElement>? {
+311:     fun filterNormsgStackEntries(entries: List<String>?): List<String>? {
+324:     fun filterInstalledCheckPackages(packages: List<String>?): List<String>? {
+340:     fun sanitizeClientCheckOutput(raw: String?, separator: String = ","): String? {
+369:     fun isHiddenClassName(className: String?): Boolean {
+395:     fun isClassLoadCallerTrusted(stackTrace: Array<StackTraceElement>?): Boolean {
+426:     fun sanitizeDexPathElementString(raw: String?): String? {
+442:     fun sanitizeClassLoaderString(raw: String?): String? {
+515:     fun sanitizeStackTraceString(stackText: String?): String? {
+528:     fun isHiddenStackTraceLine(line: String?): Boolean {
+540:     fun wrapPrintWriter(delegate: PrintWriter): PrintWriter {
+553:     fun wrapPrintStream(delegate: PrintStream): PrintStream {
+564:     fun containsHiddenMarker(text: String?): Boolean {
+582:     fun containsClassLoaderHiddenMarker(text: String?): Boolean {
+593:     private fun normalizeClassNameForMatch(raw: String): String {
+614:     private fun containsStandaloneXposedKeyword(text: String): Boolean {
+634:     private fun hasEmptyBracketListSlots(text: String): Boolean {
+645:     private fun findMatchingClosingBracket(text: String, openIndex: Int): Int {
+671:     private fun splitTopLevelCommaItems(content: String): List<String> {
+703:     private fun sanitizeCommaSeparatedFallback(raw: String): String {
+719:     private fun isStackCaptureFrame(className: String): Boolean {
+731:     private fun isClassLoadApiFrame(className: String): Boolean {
+748:     private fun isReflectionPlumbingFrame(className: String): Boolean {
+764:     private fun isHookDispatchPlumbingFrame(className: String, methodName: String): Boolean {
+803:     private fun isTrustedCallerClassName(className: String): Boolean {
+821:         private val delegate: PrintWriter
+872:         private fun writeFilteredLine(text: String) {
+894:         private val delegate: PrintStream
+945:         private fun writeFilteredLine(text: String) {

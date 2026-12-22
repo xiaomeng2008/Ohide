@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Comma liquid glass colour tokens (night). -->
+<resources>
+    <color name="token_bg_primary">#0F0F10</color>
+    <color name="token_glass_rim">#33FFFFFF</color>
+    <color name="token_glass_line">#59000000</color>
+    <color name="token_glass_tint_lens">#00FFFFFF</color>
+</resources>

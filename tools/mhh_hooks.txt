@@ -1,0 +1,37 @@
+485: val installedPkgsHooked = hookAllByName(pmClass, "getInstalledPackages", listFilterHook)
+486: hookAllByName(pmClass, "getInstalledPackagesAsUser", listFilterHook)
+487: hookAllByName(pmClass, "getInstalledApplications", listFilterHook)
+488: hookAllByName(pmClass, "getInstalledApplicationsAsUser", listFilterHook)
+489: val pkgInfoHooked = hookAllByName(pmClass, "getPackageInfo", targetQueryHook)
+490: hookAllByName(pmClass, "getApplicationInfo", targetQueryHook)
+491: hookAllByName(pmClass, "getPackageUid", targetQueryHook)
+492: hookAllByName(pmClass, "getInstallerPackageName", installerQueryHook)
+493: hookAllByName(pmClass, "getInstallSourceInfo", targetQueryHook)
+494: hookAllByName(pmClass, "getPackageGids", targetQueryHook)
+495: hookAllByName(pmClass, "checkSignatures", checkSignaturesHook)
+496: hookAllByName(pmClass, "queryIntentActivities", intentQueryHook)
+497: hookAllByName(pmClass, "queryIntentServices", intentQueryHook)
+498: hookAllByName(pmClass, "queryBroadcastReceivers", intentQueryHook)
+499: hookAllByName(pmClass, "getLaunchIntentForPackage", launchIntentHook)
+501: hookAllByName(
+563: hookAllByName(
+589: hookAllByName(
+648: val threadStackHooked = hookAllByName(Thread::class.java, "getStackTrace", stackArrayHook)
+649: val throwableStackHooked = hookAllByName(Throwable::class.java, "getStackTrace", stackArrayHook)
+650: hookAllByName(
+719: hookExactMethod(Throwable::class.java, "printStackTrace", PrintWriter::class.java, printWriterHook)
+720: hookExactMethod(Throwable::class.java, "printStackTrace", PrintStream::class.java, printStreamHook)
+722: hookAllByName(
+799: hookAllByName(clazz, "toString", classLoaderToStringHook)
+807: hookAllByName(clazz, "toString", classLoaderToStringHook)
+815: hookAllByName(clazz, "toString", elementToStringHook)
+867: hookAllByName(ClassLoader::class.java, "loadClass", classLoaderLoadClassHook) > 0
+1243: XposedBridge.hookMethod(
+1282: XposedBridge.hookMethod(
+1368: XposedBridge.hookMethod(
+1411: XposedBridge.hookMethod(
+1577: XposedBridge.hookMethod(
+1667: private fun hookAllByName(clazz: Class<*>, methodName: String, callback: XC_MethodHook): Int {
+1669: XposedBridge.hookAllMethods(clazz, methodName, callback).size
+1683: private fun hookExactMethod(
+1690: XposedHelpers.findAndHookMethod(clazz, methodName, parameterType, callback)
