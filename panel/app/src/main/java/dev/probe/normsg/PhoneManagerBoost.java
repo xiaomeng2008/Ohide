@@ -1,0 +1,230 @@
+package dev.probe.normsg;
+
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+
+import org.json.JSONArray;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+
+/**
+ * Phone manager's own scan result: the circle is always 100 and the virus pages never report a hit.
+ *
+ * Targets are the named 17.12.x classes. The main score's holder ({@code vo5}) is obfuscated and
+ * version specific; if its name changes the circle hook still forces the displayed score.
+ */
+final class PhoneManagerBoost {
+
+    private static final String TAG = "NormsgProbe";
+    private static final String SCAN_CIRCLE = "com.oplus.phonemanager.common.view.ScanCircleView";
+    private static final String VIRUS_VM = "com.oplus.phonemanager.virusdetect.viewmodel.VirusScanViewModel";
+    private static final String VIRUS_REPO = "com.oplus.phonemanager.virusdetect.database.repository.a";
+    private static final String RISK_DETECT = "com.oplus.phonemanager.virusdetect.provider.RiskDetectDataProvider";
+    private static final String RT_MONITOR = "com.oplus.phonemanager.virusdetect.receiver.RealTimeMonitorReceiver";
+
+    private PhoneManagerBoost() {
+    }
+
+    static void install(ClassLoader cl) {
+        hookScoreCircle(cl);
+        hookMainScoreAdd(cl);
+        hookVirusCounts(cl);
+        hookVirusViewModel(cl);
+        hookInstallRisk(cl);
+        hookRealTimeInstallScan(cl);
+        silenceAntiFraudReport(cl);
+    }
+
+    /**
+     * ScanCircleView.m(int score, boolean animate, Long delay, boolean ...) draws the score.
+     * Forcing the first argument covers both the main 手机管家 score and the virus scan circle.
+     */
+    private static void hookScoreCircle(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(SCAN_CIRCLE, cl, "m",
+                    int.class, boolean.class, Long.class, boolean.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!BoostFlags.fullScore()) return;
+                            p.args[0] = 100;
+                        }
+                    });
+            Log.i(TAG, "PM score circle -> 100 hooked");
+        } catch (Throwable t) {
+            Log.i(TAG, "PM score circle skip: " + t);
+        }
+    }
+
+    /** vo5.k(int) adds a negative module score to the displayed total; zero it so the total stays 100. */
+    private static void hookMainScoreAdd(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod("vo5", cl, "k", int.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!BoostFlags.fullScore()) return;
+                    p.args[0] = 0;
+                }
+            });
+            Log.i(TAG, "PM main score add -> 0 hooked");
+        } catch (Throwable t) {
+            Log.i(TAG, "PM main score add skip: " + t);
+        }
+    }
+
+    /** Repository counts g()/h()/i() drive the virus card and the virus scan header. */
+    private static void hookVirusCounts(ClassLoader cl) {
+        for (String name : new String[]{"g", "h", "i"}) {
+            try {
+                XposedHelpers.findAndHookMethod(VIRUS_REPO, cl, name, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam p) {
+                        if (!BoostFlags.virusSafe()) return;
+                        p.setResult(0);
+                    }
+                });
+                Log.i(TAG, "PM virus repo #" + name + " -> 0 hooked");
+            } catch (Throwable t) {
+                Log.i(TAG, "PM virus repo #" + name + " skip: " + t);
+            }
+        }
+    }
+
+    /** Empty the virus result lists and zero the view model's counts. */
+    private static void hookVirusViewModel(ClassLoader cl) {
+        for (String name : new String[]{"r", "n"}) {
+            try {
+                XposedHelpers.findAndHookMethod(VIRUS_VM, cl, name, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam p) {
+                        if (!BoostFlags.virusSafe()) return;
+                        p.setResult(0);
+                    }
+                });
+            } catch (Throwable t) {
+                Log.i(TAG, "PM virus vm #" + name + " skip: " + t);
+            }
+        }
+        hookEmptyList("s", CopyOnWriteArrayList.class, cl);
+        hookEmptyList("m", CopyOnWriteArrayList.class, cl);
+        hookEmptyList("o", ArrayList.class, cl);
+    }
+
+    private static void hookEmptyList(String name, Class<?> type, ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(VIRUS_VM, cl, name, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    if (!BoostFlags.virusSafe()) return;
+                    try {
+                        p.setResult(type.getDeclaredConstructor().newInstance());
+                    } catch (Throwable t) {
+                        Log.i(TAG, "PM virus vm #" + name + " result: " + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            Log.i(TAG, "PM virus vm #" + name + " skip: " + t);
+        }
+    }
+
+    /**
+     * 安装时系统会查询 RiskDetectDataProvider 的 getEnvInstallAppRiskResult；这个结果由本地病毒库
+     * 和 TEE/云端风险数组组成。把三个风险数组入口都清空，安装时就不会出现“风险应用”。
+     */
+    private static void hookInstallRisk(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromVirusList",
+                    List.class, int.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!BoostFlags.installRisk()) return;
+                            p.setResult(new JSONArray());
+                        }
+                    });
+            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskJsonArrayFromTypeMap",
+                    Map.class, int.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!BoostFlags.installRisk()) return;
+                            p.setResult(new JSONArray());
+                        }
+                    });
+            Class<?> teeResult = XposedHelpers.findClass("gk5", cl);
+            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromTeeData",
+                    List.class, teeResult, int.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!BoostFlags.installRisk()) return;
+                            p.setResult(new JSONArray());
+                        }
+                    });
+            Log.i(TAG, "PM install risk arrays -> empty hooked");
+        } catch (Throwable t) {
+            Log.i(TAG, "PM install risk arrays skip: " + t);
+        }
+    }
+
+    /**
+     * 安装完成后 RealTimeMonitorReceiver 会把新包加入实时扫描队列；病毒安全开关打开时直接不排队，
+     * 避免安装完成后还被识别成风险应用。手动“病毒查杀”仍走 VirusScanViewModel 的空结果。
+     */
+    private static void hookRealTimeInstallScan(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(RT_MONITOR, cl, "a",
+                    android.content.Context.class, String.class, boolean.class, boolean.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!BoostFlags.installRisk()) return;
+                            p.setResult(null);
+                            Log.i(TAG, "PM realtime install scan skipped");
+                        }
+                    });
+            Log.i(TAG, "PM realtime install scan hook ready");
+        } catch (Throwable t) {
+            Log.i(TAG, "PM realtime install scan skip: " + t);
+        }
+    }
+
+    /**
+     * PM 17.12.1 renamed AiDetectStatistics / AiVoiceDetectDCSUtils to utils.a / utils.b.
+     * Their static void methods are the AI anti-fraud telemetry and upload entries; silence
+     * them here when 反诈事件静默 is enabled (older builds keep AntiFraud's own hooks).
+     */
+    private static void silenceAntiFraudReport(ClassLoader cl) {
+        for (String cls : new String[]{
+                "com.oplus.phonemanager.aivoicecalldetect.utils.a",
+                "com.oplus.phonemanager.aivoicecalldetect.utils.b"}) {
+            try {
+                Class<?> c = XposedHelpers.findClass(cls, cl);
+                int n = 0;
+                for (Method m : c.getDeclaredMethods()) {
+                    if (!Modifier.isStatic(m.getModifiers())) continue;
+                    if (m.getReturnType() != void.class) continue;
+                    final String label = cls.substring(cls.lastIndexOf('.') + 1) + "#" + m.getName();
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            if (!Config.isAntiFraud()) return;
+                            p.setResult(null);
+                            Log.w(TAG, "AFB silence " + label);
+                        }
+                    });
+                    n++;
+                }
+                Log.i(TAG, "AFB " + cls.substring(cls.lastIndexOf('.') + 1) + " -> " + n + " silenced");
+            } catch (Throwable t) {
+                Log.i(TAG, "AFB skip " + cls + ": " + t);
+            }
+        }
+    }
+}

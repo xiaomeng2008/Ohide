@@ -1,9 +1,19 @@
 #!/system/bin/sh
 # 把 UI 开关从 SharedPreferences 转发到系统属性（Config.propBool 读取）。
 # 开机时 /data 可能仍在加密中，做最长 10 分钟的重试循环，解锁后立即生效。
-PREF="/data/data/dev.probe.normsg/shared_prefs/normsg.xml"
+find_pref() {
+  NEWEST=""
+  for f in /data/data/dev.probe.normsg/shared_prefs/normsg.xml \
+           /data/misc/apexdata/*/prefs/dev.probe.normsg/normsg.xml; do
+    if [ -f "$f" ]; then
+      if [ -z "$NEWEST" ] || [ "$f" -nt "$NEWEST" ]; then NEWEST="$f"; fi
+    fi
+  done
+  echo "$NEWEST"
+}
 apply() {
-  [ -f "$PREF" ] || return 1
+  PREF="$(find_pref)"
+  [ -n "$PREF" ] && [ -f "$PREF" ] || return 1
   setpref_prop() {
     if grep -q "name=\"$1\" value=\"true\"" "$PREF" 2>/dev/null; then
       setprop "debug.normsg.$2" 1
@@ -11,12 +21,23 @@ apply() {
       setprop "debug.normsg.$2" 0
     fi
   }
+  setpref_prop_false_default() {
+    if grep -q "name=\"$1\" value=\"false\"" "$PREF" 2>/dev/null; then
+      setprop "debug.normsg.$2" 0
+    else
+      setprop "debug.normsg.$2" 1
+    fi
+  }
   setpref_prop root_scan   rootscan
-  setpref_prop provider    provider
+  setpref_prop_false_default provider provider
   setpref_prop orim        orim
-  setpref_prop anti_fraud  antifraud
+  setpref_prop_false_default anti_fraud antifraud
   setpref_prop native_log  nativelog
   setpref_prop coexist     coexist
+  setpref_prop_false_default pm_full_score   pmfullscore
+  setpref_prop_false_default pm_virus_safe   pmvirus
+  setpref_prop_false_default pm_install_risk pminstallrisk
+  setpref_prop_false_default pm_family_guard pmfamilyguard
   return 0
 }
 apply || {

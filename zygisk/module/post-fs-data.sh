@@ -40,15 +40,29 @@ fi
 
 # 把 UI 开关从 SharedPreferences 转发到系统属性（与 Zygisk Next 策略无关，任何模式下都要执行）。
 # ColorOS 拦截跨应用 ContentProvider，且模块会隐藏自身包名，Java 层因此改为读系统属性（Config.propBool）。
+find_pref() {
+  NEWEST=""
+  for f in /data/data/dev.probe.normsg/shared_prefs/normsg.xml \
+           /data/misc/apexdata/*/prefs/dev.probe.normsg/normsg.xml; do
+    if [ -f "$f" ]; then
+      if [ -z "$NEWEST" ] || [ "$f" -nt "$NEWEST" ]; then NEWEST="$f"; fi
+    fi
+  done
+  echo "$NEWEST"
+}
 forward_ui_props() {
-  PREF="/data/data/dev.probe.normsg/shared_prefs/normsg.xml"
-  [ -f "$PREF" ] || return 0
+  PREF="$(find_pref)"
+  [ -n "$PREF" ] && [ -f "$PREF" ] || return 0
   if grep -q 'name="root_scan" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.rootscan 1; else setprop debug.normsg.rootscan 0; fi
-  if grep -q 'name="provider" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.provider 1; else setprop debug.normsg.provider 0; fi
+  if grep -q 'name="provider" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.provider 0; else setprop debug.normsg.provider 1; fi
   if grep -q 'name="orim" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.orim 1; else setprop debug.normsg.orim 0; fi
-  if grep -q 'name="anti_fraud" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.antifraud 1; else setprop debug.normsg.antifraud 0; fi
+  if grep -q 'name="anti_fraud" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.antifraud 0; else setprop debug.normsg.antifraud 1; fi
   if grep -q 'name="native_log" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.nativelog 1; else setprop debug.normsg.nativelog 0; fi
   if grep -q 'name="coexist" value="true"' "$PREF" 2>/dev/null; then setprop debug.normsg.coexist 1; else setprop debug.normsg.coexist 0; fi
+  if grep -q 'name="pm_full_score" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.pmfullscore 0; else setprop debug.normsg.pmfullscore 1; fi
+  if grep -q 'name="pm_virus_safe" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.pmvirus 0; else setprop debug.normsg.pmvirus 1; fi
+  if grep -q 'name="pm_install_risk" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.pminstallrisk 0; else setprop debug.normsg.pminstallrisk 1; fi
+  if grep -q 'name="pm_family_guard" value="false"' "$PREF" 2>/dev/null; then setprop debug.normsg.pmfamilyguard 0; else setprop debug.normsg.pmfamilyguard 1; fi
   return 0
 }
 
