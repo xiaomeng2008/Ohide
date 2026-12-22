@@ -253,8 +253,8 @@ class PanelController(
     }
 }
 
-private val TAB_TITLES = listOf("环境伪装", "设置", "关于")
-private val TAB_SUBS = listOf("微信 · 手机管家", "外观 · 诊断 · 兼容", "模块信息")
+private val TAB_TITLES = listOf("Ohide", "设置", "关于")
+private val TAB_SUBS = listOf("手机管家 · 家庭守护", "外观 · 诊断 · 兼容", "模块信息")
 
 @Composable
 fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
@@ -322,10 +322,12 @@ private fun HomeScreen(scroll: ScrollState) {
     val ctx = localContext()
     val prefs = remember { Settings.of(ctx) }
 
-    var rootScan by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_ROOT_SCAN, true)) }
     var provider by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PROVIDER, true)) }
-    var orim by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_ORIM, true)) }
     var afb by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_ANTI_FRAUD, true)) }
+    var pmFull by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FULL_SCORE, true)) }
+    var pmVirus by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_VIRUS_SAFE, true)) }
+    var pmInstall by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_INSTALL_RISK, true)) }
+    var pmFamily by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true)) }
 
     Column(
         Modifier
@@ -338,26 +340,36 @@ private fun HomeScreen(scroll: ScrollState) {
         GlassPanel {
             InfoRow("模块状态", "已装载")
             RowDivider()
-            InfoRow("作用范围", "微信 · 手机管家")
+            InfoRow("作用范围", "手机管家 · 家庭守护")
             RowDivider()
             InfoRow("版本", appVersion(ctx))
         }
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle("微信 · 接管项")
+        SectionTitle("手机管家 · 增强项")
         GlassPanel {
             SwitchRow(
-                title = "环境反检测",
-                summary = "微信启动时会检查手机是否 root、有没有被改机。开启后它只会看到“没 root、没改动”。",
-                scope = "微信",
-                checked = rootScan,
-                onChange = { rootScan = it; Settings.set(ctx, Settings.KEY_ROOT_SCAN, it) }
+                title = "强制满分",
+                summary = "手机管家健康分始终显示 100；扫描模块的扣分不再影响总分。",
+                scope = "管家",
+                checked = pmFull,
+                onChange = { pmFull = it; Settings.set(ctx, Settings.KEY_PM_FULL_SCORE, it) }
             )
             RowDivider()
-            StaticRow(
-                title = "原生痕迹隐藏",
-                summary = "系统调用层的痕迹（隐藏模块文件、进程、挂载信息）由原生组件常驻接管，不需要开关。",
-                scope = "微信"
+            SwitchRow(
+                title = "安装风险拦截",
+                summary = "系统安装应用查询风险结果时返回空风险；安装后的实时扫描也会跳过。",
+                scope = "管家",
+                checked = pmInstall,
+                onChange = { pmInstall = it; Settings.set(ctx, Settings.KEY_PM_INSTALL_RISK, it) }
+            )
+            RowDivider()
+            SwitchRow(
+                title = "家庭守护事件拦截",
+                summary = "拦截家庭守护在应用安装时写入的“安装风险应用”安全事件。",
+                scope = "管家",
+                checked = pmFamily,
+                onChange = { pmFamily = it; Settings.set(ctx, Settings.KEY_PM_FAMILY_GUARD, it) }
             )
         }
 
@@ -381,16 +393,16 @@ private fun HomeScreen(scroll: ScrollState) {
             )
             RowDivider()
             SwitchRow(
-                title = "风险广播拦截",
-                summary = "拦截管家内部发出的应用风险广播，把这条通道彻底关掉。",
+                title = "病毒风险强制安全",
+                summary = "病毒查杀页面、病毒计数和病毒模块结果按无风险处理。",
                 scope = "管家",
-                checked = orim,
-                onChange = { orim = it; Settings.set(ctx, Settings.KEY_ORIM, it) }
+                checked = pmVirus,
+                onChange = { pmVirus = it; Settings.set(ctx, Settings.KEY_PM_VIRUS_SAFE, it) }
             )
         }
 
         Spacer(Modifier.height(14.dp))
-        HintText("开关改动后需要重启对应的应用才生效，重启一次微信/管家最省事。")
+        HintText("开关改动后需要重启对应的应用才生效，重启一次管家/管家最省事。")
     }
 }
 
@@ -407,8 +419,6 @@ private fun SettingsScreen(scroll: ScrollState) {
     val hasImage by ui.hasBackgroundImage
     var useImage by remember(rev) { mutableStateOf(UiPrefs.useBgImage(ctx)) }
 
-    var nativeLog by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_NATIVE_LOG, false)) }
-    var coexist by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_COEXIST, false)) }
     var status by remember { mutableStateOf<StatusProbe.Status?>(null) }
     var loading by remember { mutableStateOf(false) }
 
@@ -499,7 +509,7 @@ private fun SettingsScreen(scroll: ScrollState) {
         }
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle("反检测状态")
+        SectionTitle("组件状态")
         GlassPanel {
             val s = status
             var first = true
@@ -524,11 +534,11 @@ private fun SettingsScreen(scroll: ScrollState) {
                         s.stealthPm && s.stealthAm && s.stealthStack && s.stealthStream && s.stealthCl,
                         "PM/AM/栈/流/类加载器"
                     )
-                    line(); StatusRow("微信探测项", s.b1 && s.b2 && s.b3, "WCProbe/Normsg/Tinker")
+                    line(); StatusRow("手机管家探测项", s.b1 && s.b2 && s.b3, "WCProbe/Normsg/Tinker")
                 }
                 else -> {
                     line(); InfoRow("Zygisk 组件", if (s.moduleVersion.isNotEmpty()) s.moduleVersion else "未知")
-                    line(); InfoRow("微信进程", if (s.wechatRunning) "运行中" else "未运行")
+                    line(); InfoRow("管家进程", if (s.wechatRunning) "运行中" else "未运行")
                     line(); InfoRow("钩子日志", "未捕获")
                 }
             }
@@ -550,46 +560,15 @@ private fun SettingsScreen(scroll: ScrollState) {
                 Text("需要 root 权限", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "本面板通过 su 读取模块状态。请打开 KernelSU → 超级用户 → 环境伪装 → 允许，然后点「刷新状态」。",
+                    "本面板通过 su 读取模块状态。请打开 KernelSU → 超级用户 → Ohide → 允许，然后点「刷新状态」。",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-        SectionTitle("兼容")
-        GlassPanel {
-            SwitchRow(
-                title = "与其他模块共存",
-                summary = "同时装了作者的 WxHelper 时打开：关掉会冲突的堆栈过滤，只隐藏自己，避免两边打架。",
-                scope = "微信",
-                checked = coexist,
-                onChange = {
-                    coexist = it
-                    Settings.set(ctx, Settings.KEY_COEXIST, it)
-                    refresh()
-                }
-            )
-        }
-
-        Spacer(Modifier.height(22.dp))
-        SectionTitle("调试")
-        GlassPanel {
-            SwitchRow(
-                title = "记录原生调用",
-                summary = "把微信反检测模块的 63 个原生调用打到日志里，排查问题时才需要开。",
-                scope = "微信",
-                checked = nativeLog,
-                onChange = {
-                    nativeLog = it
-                    Settings.set(ctx, Settings.KEY_NATIVE_LOG, it)
-                }
-            )
-        }
-
         Spacer(Modifier.height(14.dp))
-        HintText("statfs / getdents64 只在微信执行风控检测时触发，未触发属正常")
+        HintText("开关改动后需要重启手机管家才生效。")
     }
 }
 
@@ -605,21 +584,21 @@ private fun AboutScreen(scroll: ScrollState) {
     ) {
         SectionTitle("信息")
         GlassPanel {
-            InfoRow("名称", "环境伪装")
+            InfoRow("名称", "Ohide")
             RowDivider()
             InfoRow("版本", appVersion(ctx))
             RowDivider()
             InfoRow("框架", "LSPosed / Xposed")
             RowDivider()
-            InfoRow("作用范围", "微信 · 手机管家")
+            InfoRow("作用范围", "手机管家 · 家庭守护")
         }
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle("反检测构成")
+        SectionTitle("功能构成")
         GlassPanel {
             InfoRow("A 组 框架隐藏", "23 项")
             RowDivider()
-            InfoRow("B 组 微信探测", "5 类")
+            InfoRow("B 组 管家探测", "5 类")
             RowDivider()
             InfoRow("Zygisk native", "18 SVC + 3 扩展")
             RowDivider()

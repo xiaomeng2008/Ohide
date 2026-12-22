@@ -1,12 +1,5 @@
 # Third-Party Notices
 
-## WxHelper（mfxiao）
-
-- 用途：隐藏/反检测实现（LSPosed 框架隐藏、模块隐藏策略、类加载/调用栈/文本过滤等）。
-- 来源：WxHelper / `wxhelper-zygisk-hide`（1.4.1 及 4.x lsp 隐藏源码）。
-- 说明：隐藏部分基于原作者实现；鸣谢原作者 **mfxiao**。经作者许可修改/使用。
-- 版权归原作者所有；本仓库仅做适配、集成与合并。
-
 ## Comma（liquid glass）
 
 - 来源：https://github.com/afk-surf/comma

@@ -16,6 +16,10 @@ public final class Settings {
     public static final String KEY_NATIVE_LOG = "native_log";
     /** 共存模式：与原作者模块同时使用时，关闭会冲突的隐藏项。 */
     public static final String KEY_COEXIST = "coexist";
+    public static final String KEY_PM_FULL_SCORE = "pm_full_score";
+    public static final String KEY_PM_VIRUS_SAFE = "pm_virus_safe";
+    public static final String KEY_PM_INSTALL_RISK = "pm_install_risk";
+    public static final String KEY_PM_FAMILY_GUARD = "pm_family_guard";
 
     private Settings() {}
 

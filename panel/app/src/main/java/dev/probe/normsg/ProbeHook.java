@@ -17,24 +17,12 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-/**
- * Two modes, controlled by system properties (see Config):
- *
- *  - always: trace the 63 static natives of com.tencent.mm.normsg.c$p (log only)
- *  - when enabled: counter the four detection points
- *       z26.e.a()            -> 0        (root scan clean)
- *       c$p.ec()             -> false    (environment flag)
- *       mv3.a.run()          -> no-op    (do not ask the phone manager)
- *       AppRiskProvider.call -> ret=-3   (phone manager: "no comparable data")
- */
+/** Phone manager hooks only. */
 public final class ProbeHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "NormsgProbe";
-    private static final String MM = "com.tencent.mm";
     private static final String PM = "com.coloros.phonemanager";
-    private static final String BRIDGE = "com.tencent.mm.normsg.c$p";
-    private static final String ROOT_SCAN = "z26.e";
-    private static final String ORIM = "mv3.a";
+    private static final String FAMILY = "com.coloros.familyguard";
     private static final String PROVIDER = "com.oplus.phonemanager.virusdetect.provider.AppRiskProvider";
 
     private static final int MAX_BYTES = 32;
@@ -45,46 +33,7 @@ public final class ProbeHook implements IXposedHookLoadPackage {
         Config.load();
         Log.i(TAG, "loaded " + lp.packageName);
 
-        if (MM.equals(lp.packageName)) {
-            hookNormsgBridge(lp);
-            hookRootScan(lp);
-            hookOrim(lp);
-            try {
-                StealthHook.install(lp.classLoader);
-            } catch (Throwable t) {
-                Log.e(TAG, "StealthHook install failed: " + t);
-            }
-            try {
-                NativeProbeGuard.install(lp.classLoader);
-            } catch (Throwable t) {
-                Log.e(TAG, "NativeProbeGuard install failed: " + t);
-            }
-            if (Config.isTraceDex()) {
-                try {
-                    android.content.Context app = (android.content.Context)
-                            XposedHelpers.callStaticMethod(
-                                    XposedHelpers.findClass("android.app.ActivityThread", null),
-                                    "currentApplication");
-                    DexTracer.install(lp.classLoader, app);
-                } catch (Throwable t) {
-                    Log.e(TAG, "DexTracer install failed: " + t);
-                }
-            }
-            if (Config.isArtDump()) {
-                try {
-                    ArtDump.arm(lp.classLoader);
-                } catch (Throwable t) {
-                    Log.e(TAG, "ArtDump failed: " + t);
-                }
-            }
-            if (Config.isEnvProbe()) {
-                try {
-                    EnvProbe.run();
-                } catch (Throwable t) {
-                    Log.e(TAG, "EnvProbe failed: " + t);
-                }
-            }
-        } else if (PM.equals(lp.packageName)) {
+        if (PM.equals(lp.packageName)) {
             logPhoneManagerVersion();
             hookAppRiskProvider(lp);
             if (Config.isVerifyApp()) hookVerifyApp(lp);
@@ -93,96 +42,21 @@ public final class ProbeHook implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 Log.e(TAG, "AntiFraud install failed: " + t);
             }
+            try {
+                PhoneManagerBoost.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "PhoneManagerBoost install failed: " + t);
+            }
+        } else if (FAMILY.equals(lp.packageName)) {
+            try {
+                FamilyGuardBlock.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "FamilyGuardBlock install failed: " + t);
+            }
         }
     }
 
     // ------------------------------------------------------------ natives
-
-    private void hookNormsgBridge(XC_LoadPackage.LoadPackageParam lp) {
-        Class<?> bridge;
-        try {
-            bridge = XposedHelpers.findClass(BRIDGE, lp.classLoader);
-        } catch (Throwable t) {
-            Log.e(TAG, "[" + MM + "] bridge class not found: " + t);
-            return;
-        }
-
-        int count = 0;
-        for (Method m : bridge.getDeclaredMethods()) {
-            if (!Modifier.isNative(m.getModifiers()) || !Modifier.isStatic(m.getModifiers())) continue;
-            count++;
-            final String label = describe(m);
-
-            if (!Config.isNativeLog()) continue;
-            try {
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
-                        p.setObjectExtra("nsg_t0", System.nanoTime());
-                        Log.i(TAG, "-> " + label
-                                + " | args=" + dumpArgs(p.args)
-                                + " | tid=" + Thread.currentThread().getId()
-                                + " " + stack());
-                    }
-
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam p) {
-                        Object t0 = p.getObjectExtra("nsg_t0");
-                        long micros = t0 instanceof Long ? (System.nanoTime() - (Long) t0) / 1000L : -1L;
-                        String ret = p.hasThrowable() ? "THROW " + p.getThrowable() : one(p.getResult());
-                        Log.i(TAG, "<- " + label + " | ret=" + ret + " | " + micros + "us");
-                        if (Config.isDump() && !p.hasThrowable() && p.getResult() instanceof byte[]) {
-                            dumpPayload(m.getName(), (byte[]) p.getResult());
-                        }
-                    }
-                });
-            } catch (Throwable t) {
-                Log.e(TAG, "hook failed: " + label + " : " + t);
-            }
-        }
-        Log.i(TAG, "[" + MM + "] " + count + " static natives on " + BRIDGE
-                + (Config.isNativeLog() ? " (traced)" : " (silent)"));
-    }
-
-    // ---------------------------------------------------------- root scan
-
-    private void hookRootScan(XC_LoadPackage.LoadPackageParam lp) {
-        try {
-            Class<?> c = XposedHelpers.findClass(ROOT_SCAN, lp.classLoader);
-            for (Method m : c.getDeclaredMethods()) {
-                if (!"a".equals(m.getName()) || m.getParameterTypes().length != 0) continue;
-                if (m.getReturnType() != int.class) continue;
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
-                        if (!Config.isRootScan()) return;
-                        p.setResult(0);
-                        Log.w(TAG, "!! " + ROOT_SCAN + ".a() -> 0 (root scan neutralised)");
-                    }
-                });
-            }
-        } catch (Throwable t) {
-            Log.e(TAG, "root scan hook failed: " + t);
-        }
-    }
-
-    // --------------------------------------------------------------- ORIM
-
-    private void hookOrim(XC_LoadPackage.LoadPackageParam lp) {
-        try {
-            Class<?> c = XposedHelpers.findClass(ORIM, lp.classLoader);
-            XposedBridge.hookAllMethods(c, "run", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
-                    if (!Config.isOrim()) return;
-                    p.setResult(null);
-                    Log.w(TAG, "!! ORIM run() skipped (no AppRiskProvider query)");
-                }
-            });
-        } catch (Throwable t) {
-            Log.e(TAG, "ORIM hook failed: " + t);
-        }
-    }
 
     // ------------------------------------------------------ phone manager
 

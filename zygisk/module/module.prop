@@ -3,4 +3,4 @@ name=Ohide 属性转发
 version=v1.1
 versionCode=2
 author=Ohide
-description=仅把 Ohide 面板开关转发为 debug.normsg.* 系统属性；不含微信隐藏、原生 Hook、WebUI 或保活。
+description=仅把 Ohide 面板开关转发为 debug.normsg.* 系统属性；不含原生 Hook、WebUI 或保活。
