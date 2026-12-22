@@ -1,6 +1,0 @@
-id=wxhelper_zygisk_hide
-name=WXHelper Zygisk Hide
-version=v1.4.1
-versionCode=7
-author=wxhelper
-description=WXHelper Zygisk 隐藏、作用域管理、KSU WebUI 实时控制台与定时发送硬件 RTC 保活伴生模块
