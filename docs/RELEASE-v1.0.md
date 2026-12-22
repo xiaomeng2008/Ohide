@@ -39,6 +39,7 @@
 
 ## 许可 / 第三方
 
+- **隐藏部分鸣谢 mfxiao（WxHelper 作者）**：隐藏功能基于 WxHelper（zygisk-hide 1.4.1、4.0/4.1 lsp 隐藏实现），版权与功劳归原作者。
 - 面板 UI 含 AGPL-3.0 的 Comma liquid glass 代码，公开分发需遵守 AGPL 并保留 NOTICE。
 - `author-ref/` 为作者 WxHelper 的参考源码/模块解包，仅供本地对照；公开仓库前请自行决定是否移除或取得许可。
 - 仅供个人学习/研究使用，请遵守当地法律法规与软件许可。

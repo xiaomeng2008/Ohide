@@ -49,6 +49,7 @@ SPEC.md             合并与交付规范（命名/合并/构建/验证门禁/�
 
 ## 说明 / 致谢
 
-- 本工程合并了作者 **WxHelper**（`wxhelper-zygisk-hide` 1.4.1、WxHelper 4.0/3.8FIX lsp 隐藏实现）的部分代码与设计；`author-ref/` 为对照参考素材，是否随仓库公开请自行决定。
+- **隐藏部分鸣谢：mfxiao（WxHelper 作者）**。LSPosed 隐藏策略/框架层隐藏（`ModuleHidePolicy` / `ModuleHideHook` 及 `StealthHook` 的实现来源）基于 **WxHelper**（`wxhelper-zygisk-hide` 1.4.1、WxHelper 4.0/4.1 lsp 隐藏代码）；隐藏部分的版权与功劳归原作者 mfxiao。
+- 其余面板/工具逻辑为自有实现；`author-ref/` 为作者参考素材，仅作本地对照。
 - `tools/` 中的脚本路径为开发机绝对路径，换机后需按实际路径调整。
 - 仅供个人学习/研究使用；请遵守当地法律法规与软件许可。
