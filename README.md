@@ -38,7 +38,7 @@ UI 开关（全部可切换，保存于 SharedPreferences）：
 
 ## 构建
 
-当前发布 APK 是在 `Ohide-v1.0.apk` 上做 APK 生成，脚本见 `public-build/build.py`
+当前发布 APK 脚本见 `public-build/build.py`
 
 Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包。
 
@@ -47,3 +47,4 @@ Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包。
 - 本项目整体按 **AGPL-3.0** 分发；许可证全文见 [LICENSE](LICENSE)。
 - 第三方组件许可证与声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[CREDITS.md](CREDITS.md) 和 `LICENSES/`。
 - Comma （AGPL-3.0）；对应源码已包含在 `panel/app/src/main/java/surf/comma/`。
+- 
