@@ -38,7 +38,7 @@ UI 开关（全部可切换，保存于 SharedPreferences）：
 
 ## 构建
 
-当前发布 APK 脚本见 `public-build/build.py`
+当前公开仓库未包含 `public-build/build.py` 或 `gradlew` 打包脚本，APK 请使用 `panel/` 下的 Gradle 工程配置构建。
 
 Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包。
 
