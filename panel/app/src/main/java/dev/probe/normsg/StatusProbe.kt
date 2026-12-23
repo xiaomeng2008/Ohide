@@ -28,7 +28,7 @@ object StatusProbe {
 
     private fun sh(cmd: String, timeoutSec: Long = 10): String {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val buf = StringBuilder()
+        val buf = StringBuffer()
         val reader = Thread {
             runCatching {
                 p.inputStream.bufferedReader().use { r ->
@@ -42,6 +42,7 @@ object StatusProbe {
         val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
         if (!finished) {
             p.destroyForcibly()
+            runCatching { p.inputStream.close() }
         }
         reader.join(500)
         return buf.toString()
