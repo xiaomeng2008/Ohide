@@ -575,6 +575,25 @@ private fun SettingsScreen(scroll: ScrollState) {
             }
         }
 
+        if (status?.error != null || (status?.rootOk == true && status?.moduleVersion.isNullOrEmpty())) {
+            Spacer(Modifier.height(12.dp))
+            GlassPanel(contentPadding = PaddingValues(16.dp)) {
+                val err = status?.error
+                Text(
+                    if (err != null) "状态读取失败" else "未检测到 Zygisk 模块",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (err != null) "读取状态时出错：$err" else "未检测到 Zygisk 属性桥模块（normsg_guard_zygisk）。请确认模块已安装并启用，重启后重试。",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassCapsuleButton("重试") { refresh() }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         HintText("开关改动后需要重启手机管家才生效。")
     }
