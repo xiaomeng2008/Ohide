@@ -9,6 +9,10 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.view.View
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What the glass samples: the page colour, or the user's picture centre-cropped to the page with a veil of the
@@ -19,6 +23,15 @@ class BackgroundView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val scrim = Paint()
     private val matrix = Matrix()
+    private var decodeExecutor: ExecutorService? = null
+
+    @Synchronized
+    private fun getOrCreateExecutor(): ExecutorService {
+        val current = decodeExecutor
+        if (current != null && !current.isShutdown) return current
+        return Executors.newSingleThreadExecutor().also { decodeExecutor = it }
+    }
+    private val loadSeq = AtomicInteger(0)
 
     @Volatile var pageColor: Int = Color.BLACK
         set(value) {
@@ -31,13 +44,60 @@ class BackgroundView(context: Context) : View(context) {
     private var bitmap: Bitmap? = null
 
     fun loadImage(file: File?) {
-        bitmap = decode(file)
+        val seq = loadSeq.incrementAndGet()
+        if (file == null || !file.isFile) {
+            post {
+                if (loadSeq.get() != seq) return@post
+                setBitmapSafely(null)
+            }
+            return
+        }
+        try {
+            getOrCreateExecutor().execute {
+                if (loadSeq.get() != seq) return@execute
+                val decoded = decode(file)
+                if (loadSeq.get() != seq) {
+                    if (decoded != null && !decoded.isRecycled) decoded.recycle()
+                    return@execute
+                }
+                val posted = post {
+                    if (loadSeq.get() != seq) {
+                        if (decoded != null && !decoded.isRecycled) decoded.recycle()
+                        return@post
+                    }
+                    setBitmapSafely(decoded)
+                }
+                if (!posted && decoded != null && !decoded.isRecycled) {
+                    decoded.recycle()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Detached while scheduling; ignore
+        }
+    }
+
+    private fun setBitmapSafely(next: Bitmap?) {
+        val prev = bitmap
+        bitmap = next
         invalidate()
+        if (prev != null && prev !== next && !prev.isRecycled) {
+            prev.recycle()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        loadSeq.incrementAndGet()
+        synchronized(this) {
+            decodeExecutor?.shutdownNow()
+            decodeExecutor = null
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(pageColor)
         val bmp = bitmap ?: return
+        if (bmp.isRecycled) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return

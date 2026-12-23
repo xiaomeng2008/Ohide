@@ -24,8 +24,10 @@ public class ConfigProvider extends ContentProvider {
     public Bundle call(String method, String arg, Bundle extras) {
         Bundle b = new Bundle();
         if (!METHOD_GET.equals(method)) return b;
+        android.content.Context ctx = getContext();
+        if (ctx == null) return b;
         android.content.SharedPreferences p =
-                getContext().getSharedPreferences(Settings.PREFS, android.content.Context.MODE_PRIVATE);
+                ctx.getSharedPreferences(Settings.PREFS, android.content.Context.MODE_PRIVATE);
         b.putBoolean(Settings.KEY_ROOT_SCAN, p.getBoolean(Settings.KEY_ROOT_SCAN, true));
         b.putBoolean(Settings.KEY_PROVIDER, p.getBoolean(Settings.KEY_PROVIDER, true));
         b.putBoolean(Settings.KEY_ORIM, p.getBoolean(Settings.KEY_ORIM, false));
