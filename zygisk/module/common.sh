@@ -32,5 +32,11 @@ forward_ui_props() {
   setpref_prop_false_default "$PREF" pm_family_guard pmfamilyguard
   setpref_prop_false_default "$PREF" provider provider
   setpref_prop_false_default "$PREF" anti_fraud antifraud
+  # Optional: forward verify_app only if explicitly configured in prefs
+  if grep -q 'name="verify_app" value="true"' "$PREF" 2>/dev/null; then
+    setprop debug.normsg.verifyapp 1
+  elif grep -q 'name="verify_app" value="false"' "$PREF" 2>/dev/null; then
+    setprop debug.normsg.verifyapp 0
+  fi
   return 0
 }
