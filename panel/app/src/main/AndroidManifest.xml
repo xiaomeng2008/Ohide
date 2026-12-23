@@ -26,6 +26,7 @@
             android:excludeFromRecents="true"
             android:noHistory="true" />
 
+        <!-- Kept exported so hooked cross-process apps (com.coloros.phonemanager, com.coloros.familyguard) without a shared signature can still query config. -->
         <provider
             android:name=".ConfigProvider"
             android:authorities="dev.probe.normsg.config"
@@ -36,7 +37,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="拦截微信 normsg 的 root 扫描与 OPPO 手机管家的应用风险查询" />
+            android:value="OPPO/一加手机管家风险查询与家庭守护事件拦截" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />
