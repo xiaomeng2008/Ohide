@@ -3,10 +3,13 @@ package dev.probe.normsg;
 import android.util.Log;
 
 import java.lang.reflect.Method;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Shared reflection helper for reading Android system properties. */
 final class SystemProps {
     private static final String TAG = "NormsgProbe";
+    private static final Set<String> WARNED_KEYS = ConcurrentHashMap.newKeySet();
     private static volatile Method propGet;
 
     private SystemProps() {}
@@ -20,9 +23,12 @@ final class SystemProps {
                 propGet = m;
             }
             Object v = m.invoke(null, key, def);
+            WARNED_KEYS.remove(key);
             return v instanceof String ? (String) v : def;
         } catch (Throwable t) {
-            Log.w(TAG, "SystemProperties.get failed for " + key + ": " + t);
+            if (WARNED_KEYS.add(key)) {
+                Log.w(TAG, "SystemProperties.get failed for " + key + ": " + t);
+            }
             return def;
         }
     }
