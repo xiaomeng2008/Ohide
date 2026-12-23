@@ -29,7 +29,7 @@ public final class Config {
         if (pProvider != null) provider = pProvider;
         if (pAntiFraud != null) antiFraud = pAntiFraud;
         if (pVerifyApp != null) verifyApp = pVerifyApp;
-        if (pProvider != null && pAntiFraud != null && pVerifyApp != null) {
+        if (pProvider != null || pAntiFraud != null || pVerifyApp != null) {
             anyResolved = true;
         }
     }
