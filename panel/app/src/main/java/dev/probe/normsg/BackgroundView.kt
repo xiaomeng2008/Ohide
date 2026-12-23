@@ -9,8 +9,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.view.View
 import java.io.File
-import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionExceptionervice
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
