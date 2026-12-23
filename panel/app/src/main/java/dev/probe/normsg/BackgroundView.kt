@@ -9,8 +9,10 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.view.View
 import java.io.File
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionExceptionervice
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -22,7 +24,14 @@ class BackgroundView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val scrim = Paint()
     private val matrix = Matrix()
-    private val decodeExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var decodeExecutor: ExecutorService? = null
+
+    @Synchronized
+    private fun getOrCreateExecutor(): ExecutorService {
+        val current = decodeExecutor
+        if (current != null && !current.isShutdown) return current
+        return Executors.newSingleThreadExecutor().also { decodeExecutor = it }
+    }
     private val loadSeq = AtomicInteger(0)
 
     @Volatile var pageColor: Int = Color.BLACK
@@ -44,16 +53,27 @@ class BackgroundView(context: Context) : View(context) {
             }
             return
         }
-        if (decodeExecutor.isShutdown) return
-        decodeExecutor.execute {
-            val decoded = decode(file)
-            post {
+        try {
+            getOrCreateExecutor().execute {
+                if (loadSeq.get() != seq) return@execute
+                val decoded = decode(file)
                 if (loadSeq.get() != seq) {
                     if (decoded != null && !decoded.isRecycled) decoded.recycle()
-                    return@post
+                    return@execute
                 }
-                setBitmapSafely(decoded)
+                val posted = post {
+                    if (loadSeq.get() != seq) {
+                        if (decoded != null && !decoded.isRecycled) decoded.recycle()
+                        return@post
+                    }
+                    setBitmapSafely(decoded)
+                }
+                if (!posted && decoded != null && !decoded.isRecycled) {
+                    decoded.recycle()
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            // Detached while scheduling; ignore
         }
     }
 
@@ -69,8 +89,9 @@ class BackgroundView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         loadSeq.incrementAndGet()
-        if (!decodeExecutor.isShutdown) {
-            decodeExecutor.shutdownNow()
+        synchronized(this) {
+            decodeExecutor?.shutdownNow()
+            decodeExecutor = null
         }
     }
 
