@@ -1,6 +1,7 @@
 #!/system/bin/sh
 # Ohide public property bridge. Retry until app prefs are available after unlock.
-MODDIR=${0%/*}
+MODDIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+[ -n "$MODDIR" ] && [ -f "$MODDIR/common.sh" ] || exit 0
 . "$MODDIR/common.sh"
 
 i=0
