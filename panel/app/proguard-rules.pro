@@ -6,3 +6,5 @@
 # DexKit
 -keep class org.luckypray.dexkit.** { *; }
 -dontwarn org.luckypray.dexkit.**
+-keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions,*Annotation*
+-keep class dev.probe.normsg.PanelController { public *; }
