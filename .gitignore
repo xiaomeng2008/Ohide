@@ -15,6 +15,9 @@ local.properties
 *.zip
 *.i64
 
-# keep module binaries needed to rebuild module zip
-!zygisk/module/zygisk/arm64-v8a.so
-!tools/*.zip
+# secrets / signing keys
+*.p12
+*.jks
+*.keystore
+*.key
+.env
