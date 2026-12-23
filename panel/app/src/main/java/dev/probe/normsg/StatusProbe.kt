@@ -28,11 +28,23 @@ object StatusProbe {
 
     private fun sh(cmd: String, timeoutSec: Long = 10): String {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().use { it.readText() }
-        if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-            p.destroy()
+        val buf = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                p.inputStream.bufferedReader().use { r ->
+                    buf.append(r.readText())
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
         }
-        return out
+        val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
+        if (!finished) {
+            p.destroyForcibly()
+        }
+        reader.join(500)
+        return buf.toString()
     }
 
     private fun safe(cmd: String): String = runCatching { sh(cmd) }.getOrDefault("")
