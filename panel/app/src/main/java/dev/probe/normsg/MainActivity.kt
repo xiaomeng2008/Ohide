@@ -429,11 +429,14 @@ private fun SettingsScreen(scroll: ScrollState) {
     fun refresh() {
         if (loading) return
         loading = true
-              scope.launch {
-            val s = withContext(Dispatchers.IO) { StatusProbe.fetch() }
-            status = s
-            loading = false
-              }
+        scope.launch {
+            try {
+                val s = withContext(Dispatchers.IO) { StatusProbe.fetch() }
+                status = s
+            } finally {
+                loading = false
+            }
+        }
     }
 
     LaunchedEffect(Unit) { refresh() }
@@ -459,19 +462,19 @@ private fun SettingsScreen(scroll: ScrollState) {
                 summary = "把一张图片铺在面板最底层，玻璃会透过它折射。图片只保存在本机。",
                 checked = useImage,
                 onChange = { on ->
-                              if (on) {
+                    if (on) {
                         if (ui.hasBackgroundImage.value) {
                             useImage = true
                             UiPrefs.setUseBgImage(ctx, true)
                             ui.reloadBackground()
-                        } else {
+                    } else {
                             ui.pickBackground()
                         }
                     } else {
                         useImage = false
                         UiPrefs.setUseBgImage(ctx, false)
                         ui.reloadBackground()
-                              }
+                    }
                 }
             )
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -483,7 +486,11 @@ private fun SettingsScreen(scroll: ScrollState) {
             }
             RowDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                          var sliderBlur by remember(blur) { mutableFloatStateOf(blur) }
+                var sliderBlur by remember { mutableFloatStateOf(blur) }
+                var draggingBlur by remember { mutableStateOf(false) }
+                LaunchedEffect(blur, draggingBlur) {
+                    if (!draggingBlur) sliderBlur = blur
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("玻璃模糊程度", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Text("${(sliderBlur * 100).roundToInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -491,11 +498,8 @@ private fun SettingsScreen(scroll: ScrollState) {
                 Spacer(Modifier.height(6.dp))
                 Slider(
                     value = sliderBlur,
-                    onValueChange = {
-                        sliderBlur = it
-                        ui.previewBlur(it)
-                    },
-                    onValueChangeFinished = { ui.setBlur(sliderBlur) },
+                    onValueChange = { draggingBlur = true; sliderBlur = it; ui.previewBlur(it) },
+                    onValueChangeFinished = { draggingBlur = false; ui.setBlur(sliderBlur) },
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..1f
                 )
