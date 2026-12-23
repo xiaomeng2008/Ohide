@@ -1,5 +1,9 @@
 package dev.probe.normsg
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
@@ -236,7 +240,7 @@ class PanelController(
     }
 
     fun blur(): Float = UiPrefs.blur(activity)
-
+    fun previewBlur(value: Float) { host.blurRadiusPx = value * MAX_BLUR_DP * activity.resources.displayMetrics.density }
     fun setBlur(value: Float) {
         UiPrefs.setBlur(activity, value)
         host.blurRadiusPx = value * MAX_BLUR_DP * activity.resources.displayMetrics.density
@@ -421,17 +425,15 @@ private fun SettingsScreen(scroll: ScrollState) {
 
     var status by remember { mutableStateOf<StatusProbe.Status?>(null) }
     var loading by remember { mutableStateOf(false) }
-
+    val scope = rememberCoroutineScope()
     fun refresh() {
         if (loading) return
         loading = true
-        kotlin.concurrent.thread {
-            val s = StatusProbe.fetch()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                status = s
-                loading = false
-            }
-        }
+              scope.launch {
+            val s = withContext(Dispatchers.IO) { StatusProbe.fetch() }
+            status = s
+            loading = false
+              }
     }
 
     LaunchedEffect(Unit) { refresh() }
@@ -457,18 +459,19 @@ private fun SettingsScreen(scroll: ScrollState) {
                 summary = "把一张图片铺在面板最底层，玻璃会透过它折射。图片只保存在本机。",
                 checked = useImage,
                 onChange = { on ->
-                    useImage = on
-                    if (on) {
+                              if (on) {
                         if (ui.hasBackgroundImage.value) {
+                            useImage = true
                             UiPrefs.setUseBgImage(ctx, true)
+                            ui.reloadBackground()
                         } else {
-                            UiPrefs.setUseBgImage(ctx, true)
                             ui.pickBackground()
                         }
                     } else {
+                        useImage = false
                         UiPrefs.setUseBgImage(ctx, false)
-                    }
-                    ui.reloadBackground()
+                        ui.reloadBackground()
+                              }
                 }
             )
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -480,14 +483,19 @@ private fun SettingsScreen(scroll: ScrollState) {
             }
             RowDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                          var sliderBlur by remember(blur) { mutableFloatStateOf(blur) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("玻璃模糊程度", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Text("${(blur * 100).roundToInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("${(sliderBlur * 100).roundToInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(6.dp))
                 Slider(
-                    value = blur,
-                    onValueChange = { ui.setBlur(it) },
+                    value = sliderBlur,
+                    onValueChange = {
+                        sliderBlur = it
+                        ui.previewBlur(it)
+                    },
+                    onValueChangeFinished = { ui.setBlur(sliderBlur) },
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..1f
                 )
