@@ -40,3 +40,29 @@ rg 'com\.qyin\.liquidglass|Qyin' panel/
 ## 设备验收范围
 
 编译通过不能证明视觉一致或 LSPosed/Root 功能正常。仍需在 Android 13+ 真机检查三页导航、浅深主题、背景图、玻璃折射、滚动收起行为、黑名单输入、六目标开关与真实目标进程 Hook。未安装真机，不能宣称已完成视觉或 Hook 验收。
+
+## 沙箱构建结果（2026-12-27）
+
+使用 Temurin JDK 21.0.13.1、Gradle 9.3.1，SDK Manager 安装 `platforms;android-37.0`、`build-tools;36.0.0`、`platform-tools`。未改 Gradle 配置或降低 SDK/依赖版本。
+
+在仓库根目录执行（工具下载到本地忽略目录 `.tools/`）：
+
+```sh
+export JAVA_HOME="$PWD/.tools/jdk-21.0.13.1+2"
+export ANDROID_HOME="$PWD/.tools/android-sdk"
+.tools/gradle-9.3.1/bin/gradle -p panel :app:assembleDebug \
+  --no-daemon --max-workers=2 --info \
+  -Dorg.gradle.jvmargs='-Xmx1400m -Dfile.encoding=UTF-8' \
+  -Dorg.gradle.internal.http.connectionTimeout=10000 \
+  -Dorg.gradle.internal.http.socketTimeout=10000
+```
+
+结果：`BUILD SUCCESSFUL in 11m 2s`，`37 actionable tasks: 32 executed, 5 from cache`。Kotlin 与 Java 编译、DEX、APK 打包全部通过。Kotlin 警告为旧 TextField API 弃用、一个冗余 Elvis 表达式；未为消警告改动 UI。首次启动构建因依赖下载慢而中断重试，此处记录的是最终完整运行。
+
+产物：`panel/app/build/outputs/apk/debug/app-debug.apk`，`dev.probe.normsg`，版本 `1.2.4 (7)`，debug 签名。`apksigner verify --verbose` 验证通过（v2）。SHA-256：
+
+```text
+05d48f62ca68af3d10a4fa1dd890437ed70196ed580d9755bf68dffc0e6e2b95
+```
+
+APK 已附在任务交付消息，不提交二进制到源码。`adb devices` 无设备，未作视觉验收。debug 签名产物不能证明可覆盖安装现有不同签名版本。
