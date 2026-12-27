@@ -254,7 +254,7 @@ class PanelController(
 }
 
 private val TAB_TITLES = listOf("Ohide", "设置", "关于")
-private val TAB_SUBS = listOf("手机管家 · 家庭守护", "外观 · 诊断 · 兼容", "模块信息")
+private val TAB_SUBS = listOf("风险拦截 · 应用隐藏", "外观 · 状态", "模块信息")
 
 @Composable
 fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
@@ -329,6 +329,24 @@ private fun HomeScreen(scroll: ScrollState) {
     var pmInstall by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_INSTALL_RISK, true)) }
     var pmFamily by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true)) }
 
+    var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
+    var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
+    var tgtPm by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_PM, true)) }
+    var tgtFg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_FG, true)) }
+    var tgtSg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SG, true)) }
+    var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
+    var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
+    var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
+
+    var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
+    var captured by remember { mutableStateOf(CapturedRiskStore.getCaptured(ctx)) }
+    var newPkg by remember { mutableStateOf("") }
+
+    fun reloadLists() {
+        blacklist = CapturedRiskStore.getBlacklist(ctx)
+        captured = CapturedRiskStore.getCaptured(ctx)
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -340,7 +358,7 @@ private fun HomeScreen(scroll: ScrollState) {
         GlassPanel {
             InfoRow("模块状态", "已装载")
             RowDivider()
-            InfoRow("作用范围", "手机管家 · 家庭守护")
+            InfoRow("作用范围", "6 个系统安全组件")
             RowDivider()
             InfoRow("版本", appVersion(ctx))
         }
@@ -354,6 +372,14 @@ private fun HomeScreen(scroll: ScrollState) {
                 scope = "管家",
                 checked = pmFull,
                 onChange = { pmFull = it; Settings.set(ctx, Settings.KEY_PM_FULL_SCORE, it) }
+            )
+            RowDivider()
+            SwitchRow(
+                title = "病毒风险强制安全",
+                summary = "病毒查杀页面、病毒计数和病毒模块结果按无风险处理。",
+                scope = "管家",
+                checked = pmVirus,
+                onChange = { pmVirus = it; Settings.set(ctx, Settings.KEY_PM_VIRUS_SAFE, it) }
             )
             RowDivider()
             SwitchRow(
@@ -391,18 +417,144 @@ private fun HomeScreen(scroll: ScrollState) {
                 checked = afb,
                 onChange = { afb = it; Settings.set(ctx, Settings.KEY_ANTI_FRAUD, it) }
             )
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionTitle("应用隐藏 · 目标组件开关")
+        GlassPanel {
+            SwitchRow(
+                title = "启用包名过滤",
+                summary = "总开关；对勾选的系统组件隐藏黑名单内的应用（系统包与自身始终受保护）。",
+                checked = hideEnabled,
+                onChange = { hideEnabled = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_ENABLED, it) }
+            )
             RowDivider()
             SwitchRow(
-                title = "病毒风险强制安全",
-                summary = "病毒查杀页面、病毒计数和病毒模块结果按无风险处理。",
-                scope = "管家",
-                checked = pmVirus,
-                onChange = { pmVirus = it; Settings.set(ctx, Settings.KEY_PM_VIRUS_SAFE, it) }
+                title = "自动拉黑隐藏",
+                summary = "默认关闭。开启后将新捕获的非系统风险包自动加入黑名单。",
+                checked = autoAdd,
+                onChange = { autoAdd = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_AUTO_ADD, it) }
             )
+            RowDivider()
+            SwitchRow("手机管家", "com.coloros.phonemanager", tgtPm, { tgtPm = it; Settings.set(ctx, Settings.KEY_TARGET_PM, it) })
+            RowDivider()
+            SwitchRow("家庭守护", "com.coloros.familyguard", tgtFg, { tgtFg = it; Settings.set(ctx, Settings.KEY_TARGET_FG, it) })
+            RowDivider()
+            SwitchRow("安全守护", "com.coloros.securityguard", tgtSg, { tgtSg = it; Settings.set(ctx, Settings.KEY_TARGET_SG, it) })
+            RowDivider()
+            SwitchRow("系统安装器", "com.android.packageinstaller", tgtInst, { tgtInst = it; Settings.set(ctx, Settings.KEY_TARGET_INSTALLER, it) })
+            RowDivider()
+            SwitchRow("远程守护", "com.coloros.remoteguardservice", tgtRg, { tgtRg = it; Settings.set(ctx, Settings.KEY_TARGET_REMOTE_GUARD, it) })
+            RowDivider()
+            SwitchRow("支付保护", "com.coloros.securepay", tgtPay, { tgtPay = it; Settings.set(ctx, Settings.KEY_TARGET_SECURE_PAY, it) })
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionTitle("黑名单管理 (${blacklist.size})")
+        GlassPanel {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextField(
+                    value = newPkg,
+                    onValueChange = { newPkg = it },
+                    label = "输入包名（如 com.example.app）",
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                GlassCapsuleButton(text = "添加", onClick = {
+                    val trimmed = newPkg.trim()
+                    when {
+                        !CapturedRiskStore.isValidPackageName(trimmed) ->
+                            Toast.makeText(ctx, "包名格式不正确", Toast.LENGTH_SHORT).show()
+                        CapturedRiskStore.isProtectedPackage(ctx, trimmed, null) ->
+                            Toast.makeText(ctx, "受保护包或系统包不可隐藏", Toast.LENGTH_SHORT).show()
+                        CapturedRiskStore.addToBlacklist(ctx, trimmed) -> {
+                            newPkg = ""
+                            reloadLists()
+                            Toast.makeText(ctx, "已加入黑名单", Toast.LENGTH_SHORT).show()
+                        }
+                        else -> Toast.makeText(ctx, "已在黑名单中", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+            if (blacklist.isEmpty()) {
+                RowDivider()
+                InfoRow("黑名单", "空")
+            } else {
+                blacklist.forEach { pkg ->
+                    RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(pkg, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        GlassCapsuleButton(text = "移除", onClick = {
+                            CapturedRiskStore.removeFromBlacklist(ctx, pkg)
+                            reloadLists()
+                        })
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionTitle("已捕获风险包 (${captured.size})")
+        GlassPanel {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GlassCapsuleButton(text = "刷新", onClick = { reloadLists() })
+                if (captured.isNotEmpty()) {
+                    GlassCapsuleButton(text = "清空记录", onClick = {
+                        CapturedRiskStore.clearCaptured(ctx)
+                        reloadLists()
+                    })
+                }
+            }
+            if (captured.isEmpty()) {
+                RowDivider()
+                InfoRow("记录", "暂无捕获")
+            } else {
+                val fmt = remember { java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()) }
+                captured.forEach { item ->
+                    val inList = blacklist.contains(item.pkg)
+                    RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.pkg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${item.source} · ${if (item.ts > 0) fmt.format(java.util.Date(item.ts)) else "-"}",
+                                fontSize = 11.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (inList) {
+                            ScopeChip("已隐藏")
+                        } else {
+                            GlassCapsuleButton(text = "拉黑", onClick = {
+                                if (CapturedRiskStore.addToBlacklist(ctx, item.pkg)) {
+                                    reloadLists()
+                                    Toast.makeText(ctx, "已加入黑名单", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(ctx, "受保护包或系统包不可隐藏", Toast.LENGTH_SHORT).show()
+                                }
+                            })
+                        }
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(14.dp))
-        HintText("开关改动后需要重启对应的应用才生效，重启一次管家/管家最省事。")
+        HintText("开关与黑名单改动后建议重启对应系统组件生效；微信隐藏请继续搭配原版 wxhelper_zygisk_hide。")
     }
 }
 
@@ -410,7 +562,6 @@ private fun HomeScreen(scroll: ScrollState) {
 private fun SettingsScreen(scroll: ScrollState) {
     val ctx = localContext()
     val ui = LocalPanelController.current
-    val prefs = remember { Settings.of(ctx) }
     val rev = ui.revision.value
     val theme = remember(rev) { ui.theme() }
     val blur = remember(rev) { ui.blur() }
@@ -509,7 +660,7 @@ private fun SettingsScreen(scroll: ScrollState) {
         }
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle("组件状态")
+        SectionTitle("运行状态")
         GlassPanel {
             val s = status
             var first = true
@@ -521,25 +672,25 @@ private fun SettingsScreen(scroll: ScrollState) {
                 s == null -> { line(); InfoRow("状态", if (loading) "读取中…" else "未读取") }
                 s.error != null -> { line(); InfoRow("读取失败", s.error ?: "") }
                 !s.rootOk -> {
-                    line(); InfoRow("Zygisk 组件", if (s.moduleVersion.isNotEmpty()) s.moduleVersion else "未知")
                     line(); InfoRow("root 权限", "未授权")
                 }
-                s.logsFound -> {
-                    line(); StatusRow("Zygisk 组件", s.nativeActive, if (s.moduleVersion.isNotEmpty()) s.moduleVersion else "未激活")
-                    line(); StatusRow("内联 SVC 补丁", s.svcTotal > 0, if (s.svcTotal > 0) "${s.svcPatched}/${s.svcTotal}" else "未触发")
-                    line(); StatusRow("statfs / fstatfs 过滤", s.statfsHit, if (s.statfsHit) "已触发" else "未触发")
-                    line(); StatusRow("getdents64 过滤", s.direntsHit, if (s.direntsHit) "已触发" else "未触发")
-                    line(); StatusRow(
-                        "Java 框架隐藏",
-                        s.stealthPm && s.stealthAm && s.stealthStack && s.stealthStream && s.stealthCl,
-                        "PM/AM/栈/流/类加载器"
-                    )
-                    line(); StatusRow("手机管家探测项", s.b1 && s.b2 && s.b3, "WCProbe/Normsg/Tinker")
-                }
                 else -> {
-                    line(); InfoRow("Zygisk 组件", if (s.moduleVersion.isNotEmpty()) s.moduleVersion else "未知")
-                    line(); InfoRow("管家进程", if (s.wechatRunning) "运行中" else "未运行")
-                    line(); InfoRow("钩子日志", "未捕获")
+                    line(); StatusRow(
+                        "属性桥接模块",
+                        s.propsModuleVersion.isNotEmpty(),
+                        if (s.propsModuleVersion.isNotEmpty()) s.propsModuleVersion else "未安装"
+                    )
+                    line(); StatusRow("手机管家进程", s.pmRunning, if (s.pmRunning) "运行中" else "未运行")
+                    line(); StatusRow("家庭守护进程", s.familyGuardRunning, if (s.familyGuardRunning) "运行中" else "未运行")
+                    line(); StatusRow("管家 Hook 日志", s.pmHookReady, if (s.pmHookReady) "已就绪" else "未捕获")
+                    line(); StatusRow("家庭守护 Hook", s.fgHookReady, if (s.fgHookReady) "已就绪" else "未捕获")
+                    line(); InfoRow("AppRiskProvider 拦截", "${s.providerBlockedCount} 次")
+                    line(); InfoRow("pmfullscore / pmvirus", "${s.propFullScore.ifEmpty { "-" }} / ${s.propVirusSafe.ifEmpty { "-" }}")
+                    line(); InfoRow("pminstallrisk / pmfamilyguard", "${s.propInstallRisk.ifEmpty { "-" }} / ${s.propFamilyGuard.ifEmpty { "-" }}")
+                    line(); InfoRow("provider / antifraud", "${s.propProvider.ifEmpty { "-" }} / ${s.propAntiFraud.ifEmpty { "-" }}")
+                    if (s.upstreamWxhVersion.isNotEmpty()) {
+                        line(); StatusRow("原版 wxhelper_zygisk_hide", true, s.upstreamWxhVersion)
+                    }
                 }
             }
             RowDivider()
@@ -560,7 +711,7 @@ private fun SettingsScreen(scroll: ScrollState) {
                 Text("需要 root 权限", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "本面板通过 su 读取模块状态。请打开 KernelSU → 超级用户 → Ohide → 允许，然后点「刷新状态」。",
+                    "本面板通过 su 读取模块与属性状态。请打开 KernelSU → 超级用户 → Ohide → 允许，然后点「刷新状态」。",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
@@ -568,7 +719,7 @@ private fun SettingsScreen(scroll: ScrollState) {
         }
 
         Spacer(Modifier.height(14.dp))
-        HintText("开关改动后需要重启手机管家才生效。")
+        HintText("属性桥接模块只同步 debug.normsg.* 开关，不含原生 Hook 或 WebUI，可与原版 wxhelper_zygisk_hide 长期并存。")
     }
 }
 
@@ -590,19 +741,19 @@ private fun AboutScreen(scroll: ScrollState) {
             RowDivider()
             InfoRow("框架", "LSPosed / Xposed")
             RowDivider()
-            InfoRow("作用范围", "手机管家 · 家庭守护")
+            InfoRow("作用范围", "6 个系统安全组件")
         }
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle("功能构成")
+        SectionTitle("精简架构")
         GlassPanel {
-            InfoRow("A 组 框架隐藏", "23 项")
+            InfoRow("风险接口", "AppRiskProvider ret=-3")
             RowDivider()
-            InfoRow("B 组 管家探测", "5 类")
+            InfoRow("手机管家增强", "满分 / 病毒安全 / 安装风险 / 反诈静默")
             RowDivider()
-            InfoRow("Zygisk native", "18 SVC + 3 扩展")
+            InfoRow("家庭守护", "拦截风险安装事件")
             RowDivider()
-            InfoRow("痕迹表", "28 包 / 8 前缀")
+            InfoRow("属性桥接", "normsg_guard_zygisk（纯脚本）")
         }
 
         Spacer(Modifier.height(22.dp))

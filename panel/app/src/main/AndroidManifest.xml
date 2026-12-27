@@ -6,13 +6,13 @@
         android:hasCode="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="环境伪装"
+        android:label="Ohide"
         android:theme="@style/Theme.NormsgGuard">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="环境伪装"
+            android:label="Ohide"
             android:configChanges="orientation|screenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -36,7 +36,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="拦截微信 normsg 的 root 扫描与 OPPO 手机管家的应用风险查询" />
+            android:value="OPPO 手机管家增强与家庭守护安装风险事件拦截（精简版，可与原版 wxhelper_zygisk_hide 无冲突搭配）" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />

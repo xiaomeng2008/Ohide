@@ -146,6 +146,7 @@ final class PhoneManagerBoost {
                     List.class, int.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam p) {
+                            recordRiskList(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
                         }
@@ -154,6 +155,7 @@ final class PhoneManagerBoost {
                     Map.class, int.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam p) {
+                            recordRiskMap(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
                         }
@@ -163,6 +165,7 @@ final class PhoneManagerBoost {
                     List.class, teeResult, int.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam p) {
+                            recordRiskList(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
                         }
@@ -184,6 +187,12 @@ final class PhoneManagerBoost {
                     new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam p) {
+                            if (p.args.length > 1 && p.args[1] instanceof String) {
+                                String pkg = (String) p.args[1];
+                                if (CapturedRiskStore.isValidPackageName(pkg)) {
+                                    CapturedRiskStore.recordFromHook(pkg, "RealTimeMonitorReceiver");
+                                }
+                            }
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(null);
                             Log.i(TAG, "PM realtime install scan skipped");
@@ -192,6 +201,39 @@ final class PhoneManagerBoost {
             Log.i(TAG, "PM realtime install scan hook ready");
         } catch (Throwable t) {
             Log.i(TAG, "PM realtime install scan skip: " + t);
+        }
+    }
+
+    private static void recordRiskList(Object arg, String source) {
+        try {
+            if (!(arg instanceof List<?>)) return;
+            for (Object item : (List<?>) arg) {
+                if (item instanceof String && CapturedRiskStore.isValidPackageName((String) item)) {
+                    CapturedRiskStore.recordFromHook((String) item, source);
+                } else if (item != null) {
+                    try {
+                        Object pkg = XposedHelpers.callMethod(item, "getPackageName");
+                        if (pkg instanceof String && CapturedRiskStore.isValidPackageName((String) pkg)) {
+                            CapturedRiskStore.recordFromHook((String) pkg, source);
+                        }
+                    } catch (Throwable ignore) {
+                    }
+                }
+            }
+        } catch (Throwable ignore) {
+        }
+    }
+
+    private static void recordRiskMap(Object arg, String source) {
+        try {
+            if (!(arg instanceof Map<?, ?>)) return;
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) arg).entrySet()) {
+                if (e.getKey() instanceof String && CapturedRiskStore.isValidPackageName((String) e.getKey())) {
+                    CapturedRiskStore.recordFromHook((String) e.getKey(), source);
+                }
+                recordRiskList(e.getValue(), source);
+            }
+        } catch (Throwable ignore) {
         }
     }
 

@@ -14,6 +14,7 @@ public class ConfigProvider extends ContentProvider {
 
     public static final String AUTHORITY = "dev.probe.normsg.config";
     public static final String METHOD_GET = "get";
+    public static final String METHOD_REPORT_RISK = "report_risk";
 
     @Override
     public boolean onCreate() {
@@ -23,15 +24,36 @@ public class ConfigProvider extends ContentProvider {
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
         Bundle b = new Bundle();
+        if (METHOD_REPORT_RISK.equals(method)) {
+            try {
+                String pkg = extras != null ? extras.getString("pkg", arg) : arg;
+                String source = extras != null ? extras.getString("source", "hook") : "hook";
+                CapturedRiskStore.recordCaptured(getContext(), pkg, source);
+                b.putBoolean("ok", true);
+            } catch (Throwable ignore) {
+                b.putBoolean("ok", false);
+            }
+            return b;
+        }
         if (!METHOD_GET.equals(method)) return b;
         android.content.SharedPreferences p =
                 getContext().getSharedPreferences(Settings.PREFS, android.content.Context.MODE_PRIVATE);
-        b.putBoolean(Settings.KEY_ROOT_SCAN, p.getBoolean(Settings.KEY_ROOT_SCAN, true));
         b.putBoolean(Settings.KEY_PROVIDER, p.getBoolean(Settings.KEY_PROVIDER, true));
-        b.putBoolean(Settings.KEY_ORIM, p.getBoolean(Settings.KEY_ORIM, false));
         b.putBoolean(Settings.KEY_ANTI_FRAUD, p.getBoolean(Settings.KEY_ANTI_FRAUD, true));
-        b.putBoolean(Settings.KEY_NATIVE_LOG, p.getBoolean(Settings.KEY_NATIVE_LOG, false));
-        b.putBoolean(Settings.KEY_COEXIST, p.getBoolean(Settings.KEY_COEXIST, false));
+        b.putBoolean(Settings.KEY_PM_FULL_SCORE, p.getBoolean(Settings.KEY_PM_FULL_SCORE, true));
+        b.putBoolean(Settings.KEY_PM_VIRUS_SAFE, p.getBoolean(Settings.KEY_PM_VIRUS_SAFE, true));
+        b.putBoolean(Settings.KEY_PM_INSTALL_RISK, p.getBoolean(Settings.KEY_PM_INSTALL_RISK, true));
+        b.putBoolean(Settings.KEY_PM_FAMILY_GUARD, p.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true));
+
+        b.putBoolean(Settings.KEY_PKG_HIDE_ENABLED, p.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true));
+        b.putBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, p.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false));
+        b.putString(Settings.KEY_PKG_HIDE_BLACKLIST, p.getString(Settings.KEY_PKG_HIDE_BLACKLIST, ""));
+        b.putBoolean(Settings.KEY_TARGET_PM, p.getBoolean(Settings.KEY_TARGET_PM, true));
+        b.putBoolean(Settings.KEY_TARGET_FG, p.getBoolean(Settings.KEY_TARGET_FG, true));
+        b.putBoolean(Settings.KEY_TARGET_SG, p.getBoolean(Settings.KEY_TARGET_SG, true));
+        b.putBoolean(Settings.KEY_TARGET_INSTALLER, p.getBoolean(Settings.KEY_TARGET_INSTALLER, true));
+        b.putBoolean(Settings.KEY_TARGET_REMOTE_GUARD, p.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true));
+        b.putBoolean(Settings.KEY_TARGET_SECURE_PAY, p.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true));
         return b;
     }
 

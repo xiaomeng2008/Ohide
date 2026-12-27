@@ -12,12 +12,22 @@ import java.util.Set;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XC_MethodReplacement;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-/** Phone manager hooks only. */
+/**
+ * Lean Xposed entry focused exclusively on OPPO Phone Manager and Family Guard:
+ *
+ *  - AppRiskProvider.call -> ret=-3 ("no comparable data")
+ *  - AntiFraud reporting silence
+ *  - PhoneManagerBoost (score circle, virus counts, install risk, realtime scan)
+ *  - FamilyGuardBlock (drops risky-install security events)
+ *  - Optional VerifyAppResolver logging (debug.normsg.verifyapp=1)
+ *
+ * WeChat-specific hooks and duplicated hiding layers were removed so this module
+ * pairs cleanly with unmodified upstream mfxiao wxhelper_zygisk_hide.
+ */
 public final class ProbeHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "NormsgProbe";
@@ -26,12 +36,19 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     private static final String PROVIDER = "com.oplus.phonemanager.virusdetect.provider.AppRiskProvider";
 
     private static final int MAX_BYTES = 32;
-    private static final int STACK_DEPTH = 6;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         Config.load();
         Log.i(TAG, "loaded " + lp.packageName);
+
+        if (PackageHideConfig.isTarget(lp.packageName)) {
+            try {
+                PackageHideHook.install(lp.classLoader, lp.packageName);
+            } catch (Throwable t) {
+                Log.e(TAG, "PackageHideHook install failed: " + t);
+            }
+        }
 
         if (PM.equals(lp.packageName)) {
             logPhoneManagerVersion();
@@ -56,8 +73,6 @@ public final class ProbeHook implements IXposedHookLoadPackage {
         }
     }
 
-    // ------------------------------------------------------------ natives
-
     // ------------------------------------------------------ phone manager
 
     private void hookAppRiskProvider(XC_LoadPackage.LoadPackageParam lp) {
@@ -72,6 +87,22 @@ public final class ProbeHook implements IXposedHookLoadPackage {
                                     + " | method=" + one(p.args.length > 0 ? p.args[0] : null)
                                     + " | arg=" + one(p.args.length > 1 ? p.args[1] : null)
                                     + " | pid=" + android.os.Process.myPid());
+
+                            if (p.args.length > 1 && p.args[1] instanceof String) {
+                                String maybePkg = (String) p.args[1];
+                                if (CapturedRiskStore.isValidPackageName(maybePkg)) {
+                                    CapturedRiskStore.recordFromHook(maybePkg, "AppRiskProvider");
+                                }
+                            }
+                            if (p.args.length > 2 && p.args[2] instanceof Bundle) {
+                                Bundle ex = (Bundle) p.args[2];
+                                for (String k : new String[]{"packageName", "pkg", "pkgName"}) {
+                                    String v = ex.getString(k);
+                                    if (CapturedRiskStore.isValidPackageName(v)) {
+                                        CapturedRiskStore.recordFromHook(v, "AppRiskProvider");
+                                    }
+                                }
+                            }
 
                             if (!Config.isProvider()) return;
 
@@ -266,22 +297,6 @@ public final class ProbeHook implements IXposedHookLoadPackage {
         }
     }
 
-    /** Chunked hex dump so a 8+ KB payload can be reassembled from logcat. */
-    private static void dumpPayload(String name, byte[] data) {
-        if (data.length == 0 || data.length > 256 * 1024) return;
-        final int chunk = 480;              // 480 bytes -> 960 hex chars per line
-        int total = (data.length + chunk - 1) / chunk;
-        long seqBase = System.currentTimeMillis();
-        for (int i = 0; i < total; i++) {
-            int from = i * chunk;
-            int to = Math.min(data.length, from + chunk);
-            StringBuilder sb = new StringBuilder(1024);
-            for (int j = from; j < to; j++) sb.append(String.format(Locale.US, "%02x", data[j]));
-            Log.i(TAG, "DUMP " + name + " " + seqBase + " " + (i + 1) + "/" + total
-                    + " " + data.length + " " + sb);
-        }
-    }
-
     private static void logWhitelist(String tag, Object list) {
         if (!(list instanceof java.util.List)) {
             Log.i(TAG, tag + " -> " + one(list));
@@ -304,34 +319,6 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     }
 
     // --------------------------------------------------------------- utils
-
-    private static String summarizeBundle(Object ret) {
-        if (!(ret instanceof Bundle)) return one(ret);
-        Bundle b = (Bundle) ret;
-        StringBuilder sb = new StringBuilder("{");
-        for (String k : b.keySet()) {
-            Object v = b.get(k);
-            sb.append(k).append('=').append(one(v)).append(' ');
-        }
-        return sb.append('}').toString();
-    }
-
-    private static String describe(Method m) {
-        StringBuilder sb = new StringBuilder(m.getName()).append('(');
-        Class<?>[] ps = m.getParameterTypes();
-        for (int i = 0; i < ps.length; i++) {
-            if (i > 0) sb.append(',');
-            sb.append(shortName(ps[i]));
-        }
-        return sb.append("):").append(shortName(m.getReturnType())).toString();
-    }
-
-    private static String shortName(Class<?> c) {
-        if (c.isArray()) return shortName(c.getComponentType()) + "[]";
-        String n = c.getName();
-        int dot = n.lastIndexOf('.');
-        return dot < 0 ? n : n.substring(dot + 1);
-    }
 
     private static String dumpArgs(Object[] args) {
         if (args == null || args.length == 0) return "[]";
@@ -359,18 +346,5 @@ public final class ProbeHook implements IXposedHookLoadPackage {
         }
         String s = String.valueOf(v);
         return s.length() > 80 ? s.substring(0, 80) + ".." : s;
-    }
-
-    private static String stack() {
-        StackTraceElement[] st = Thread.currentThread().getStackTrace();
-        StringBuilder sb = new StringBuilder("| stack:");
-        int printed = 0;
-        for (StackTraceElement e : st) {
-            String cn = e.getClassName();
-            if (cn.equals(Thread.class.getName()) || cn.equals(ProbeHook.class.getName())) continue;
-            sb.append(' ').append(cn).append('#').append(e.getMethodName());
-            if (++printed >= STACK_DEPTH) break;
-        }
-        return sb.toString();
     }
 }

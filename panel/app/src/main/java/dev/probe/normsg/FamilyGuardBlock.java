@@ -40,6 +40,17 @@ final class FamilyGuardBlock {
                                     || "com.android.shell".equals(source)
                                     || (type == 1 && category == 2);
                             if (!install) return;
+                            for (String k : new String[]{"packageName", "targetPkg", "pkgName", "pkg"}) {
+                                String v = safeString(b, k);
+                                if (CapturedRiskStore.isValidPackageName(v)) {
+                                    CapturedRiskStore.recordFromHook(v, "FamilyGuardBlock");
+                                }
+                            }
+                            if (CapturedRiskStore.isValidPackageName(source)
+                                    && !"com.android.packageinstaller".equals(source)
+                                    && !"com.android.shell".equals(source)) {
+                                CapturedRiskStore.recordFromHook(source, "FamilyGuardBlock");
+                            }
                             p.setResult(null);
                             Log.w(TAG, "FG install event dropped: source=" + source
                                     + " name=" + sourceName + " type=" + type

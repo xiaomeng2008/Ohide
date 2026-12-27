@@ -3,23 +3,30 @@ package dev.probe.normsg;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Shared preference keys used both by the UI app and by the hooked process. */
+/** Shared preference keys used both by the UI app and by the property-bridge scripts. */
 public final class Settings {
 
     public static final String PREFS = "normsg";
     public static final String PKG = "dev.probe.normsg";
 
-    public static final String KEY_ROOT_SCAN = "root_scan";
-    public static final String KEY_PROVIDER  = "provider";
-    public static final String KEY_ORIM      = "orim";
+    public static final String KEY_PROVIDER = "provider";
     public static final String KEY_ANTI_FRAUD = "anti_fraud";
-    public static final String KEY_NATIVE_LOG = "native_log";
-    /** 共存模式：与原作者模块同时使用时，关闭会冲突的隐藏项。 */
-    public static final String KEY_COEXIST = "coexist";
     public static final String KEY_PM_FULL_SCORE = "pm_full_score";
     public static final String KEY_PM_VIRUS_SAFE = "pm_virus_safe";
     public static final String KEY_PM_INSTALL_RISK = "pm_install_risk";
     public static final String KEY_PM_FAMILY_GUARD = "pm_family_guard";
+
+    public static final String KEY_PKG_HIDE_ENABLED = "pkg_hide_enabled";
+    public static final String KEY_PKG_HIDE_AUTO_ADD = "pkg_hide_auto_add";
+    public static final String KEY_PKG_HIDE_BLACKLIST = "pkg_hide_blacklist";
+    public static final String KEY_PKG_HIDE_CAPTURED = "pkg_hide_captured";
+
+    public static final String KEY_TARGET_PM = "pkg_hide_target_pm";
+    public static final String KEY_TARGET_FG = "pkg_hide_target_fg";
+    public static final String KEY_TARGET_SG = "pkg_hide_target_sg";
+    public static final String KEY_TARGET_INSTALLER = "pkg_hide_target_installer";
+    public static final String KEY_TARGET_REMOTE_GUARD = "pkg_hide_target_remote_guard";
+    public static final String KEY_TARGET_SECURE_PAY = "pkg_hide_target_secure_pay";
 
     private Settings() {}
 
