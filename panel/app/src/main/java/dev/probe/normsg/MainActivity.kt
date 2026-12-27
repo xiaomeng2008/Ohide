@@ -376,18 +376,96 @@ private fun MiuixBottomBar(tab: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun GlassBottomBar(tab: Int, scrollTick: Int, onSelect: (Int) -> Unit) {
+    val ui = LocalPanelController.current
+    val rev = ui.revision.value
+    val blurPref = remember(rev) { ui.blur() }
     val colors = MiuixTheme.colorScheme
-    val (posMod, backdrop) = rememberGlassBackdrop(includeContent = true, scrollTick = scrollTick)
-    val style = rememberGlassStyle(panel = false)
+    val isDark = colors.surface.red < 0.5f
+    val density = LocalDensity.current.density
+    val barNode = remember { RenderNode("ohide-bottombar-blur") }
+    val pos = remember { mutableStateOf(Offset.Zero) }
+
+    val blurRadiusPx = (blurPref.coerceAtLeast(0.45f) * 32f * density).coerceAtLeast(18f)
+    // Soft high-opacity frosted veil so underlying card text melts into calm blur and the 4 icons pop.
+    val veilColor = if (isDark) colors.surface.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.76f)
+    val style = remember(rev, colors.onSurface, colors.primary) {
+        GlassStyle().apply {
+            foreground = colors.onSurface.toArgb()
+            accent = colors.primary.toArgb()
+            material = 1f
+            frost = (blurPref * 2f).coerceIn(1.1f, 2f)
+        }
+    }
+    // Feed Qyin ONLY the pre-blurred backdrop (wallpaper + blurred contentView) so unblurred text never bleeds through.
+    val backdrop = remember(ui.background, ui.contentView, scrollTick, blurRadiusPx, veilColor) {
+        GlassLens.Backdrop { canvas ->
+            val p = pos.value
+            val w = canvas.width
+            val h = canvas.height
+            if (w > 0 && h > 0 && canvas.isHardwareAccelerated) {
+                barNode.setPosition(0, 0, w, h)
+                barNode.setRenderEffect(
+                    RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
+                )
+                val rec = barNode.beginRecording(w, h)
+                try {
+                    rec.translate(-p.x, -p.y)
+                    ui.background.draw(rec)
+                    ui.contentView.draw(rec)
+                } finally {
+                    barNode.endRecording()
+                }
+                canvas.drawRenderNode(barNode)
+                val paint = android.graphics.Paint().apply { color = veilColor.toArgb() }
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            } else {
+                val save = canvas.save()
+                canvas.translate(-p.x, -p.y)
+                ui.background.draw(canvas)
+                canvas.restoreToCount(save)
+                val paint = android.graphics.Paint().apply { color = veilColor.toArgb() }
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            }
+        }
+    }
+
     Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 28.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         GlassTabsWithIcons(
             count = TAB_ITEMS.size,
             selected = tab,
             onSelect = onSelect,
-            modifier = Modifier.fillMaxWidth().height(60.dp).then(posMod),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .onGloballyPositioned { pos.value = it.positionInRoot() }
+                .drawBehind {
+                    if (scrollTick < 0) return@drawBehind
+                    val w = size.width.roundToInt()
+                    val h = size.height.roundToInt()
+                    if (w <= 0 || h <= 0) return@drawBehind
+                    val canvas = drawContext.canvas.nativeCanvas
+                    if (canvas.isHardwareAccelerated) {
+                        val p = pos.value
+                        barNode.setPosition(0, 0, w, h)
+                        barNode.setRenderEffect(
+                            RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
+                        )
+                        val rec = barNode.beginRecording(w, h)
+                        try {
+                            rec.translate(-p.x, -p.y)
+                            ui.background.draw(rec)
+                            ui.contentView.draw(rec)
+                        } finally {
+                            barNode.endRecording()
+                        }
+                        canvas.drawRenderNode(barNode)
+                    }
+                    drawRect(color = veilColor)
+                },
             style = style,
             backdrop = backdrop,
             caption = null
@@ -395,8 +473,8 @@ private fun GlassBottomBar(tab: Int, scrollTick: Int, onSelect: (Int) -> Unit) {
             Icon(
                 imageVector = TAB_ITEMS[index].first,
                 contentDescription = TAB_ITEMS[index].second,
-                tint = if (tab == index) colors.onSurface else colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(23.dp)
+                tint = if (tab == index) colors.primary else colors.onSurfaceVariantSummary,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -611,7 +689,14 @@ private fun HideAndStatusScreen(scroll: ScrollState, topPad: Dp) {
         SectionTitle("黑名单管理 (${blacklist.size})")
         PanelSurface {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextField(value = newPkg, onValueChange = { newPkg = it }, label = "输入包名（如 com.example.app）", singleLine = true, modifier = Modifier.weight(1f))
+                TextField(
+                    value = newPkg,
+                    onValueChange = { newPkg = it },
+                    label = "输入包名（如 com.example.app）",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).height(44.dp)
+                )
                 PanelButton(text = "添加", onClick = {
                     val trimmed = newPkg.trim()
                     when {
@@ -834,36 +919,16 @@ private fun PanelSurface(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val ui = LocalPanelController.current
-    val rev = ui.revision.value
-    val glass = remember(rev) { ui.liquidGlass() }
-    if (glass) {
-        val (posMod, backdrop) = rememberGlassBackdrop()
-        val style = rememberGlassStyle(panel = true)
-        GlassSurface(modifier = modifier.fillMaxWidth().then(posMod), style = style, backdrop = backdrop) {
-            Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
-    } else {
-        Card(modifier = modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
+    // Exact 1.0 (1) default card: Miuix Card(cornerRadius = 22.dp) — clean, zero heavy dark bevel border.
+    Card(modifier = modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+        Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
 }
 
 @Composable
 private fun PanelButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ui = LocalPanelController.current
-    val rev = ui.revision.value
-    if (remember(rev) { ui.liquidGlass() }) {
-        val (posMod, backdrop) = rememberGlassBackdrop()
-        val style = rememberGlassStyle(panel = false)
-        GlassButton(onClick = onClick, modifier = modifier.height(34.dp).then(posMod), style = style, backdrop = backdrop) {
-            Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp))
-        }
-    } else {
-        Button(onClick = onClick, modifier = modifier) {
-            Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        }
+    Button(onClick = onClick, modifier = modifier) {
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -874,26 +939,23 @@ private fun PanelChip(
     onClick: (() -> Unit)? = null,
     fontSize: androidx.compose.ui.unit.TextUnit = 13.sp
 ) {
-    val ui = LocalPanelController.current
-    val rev = ui.revision.value
     val colors = MiuixTheme.colorScheme
-    val glass = remember(rev) { ui.liquidGlass() }
     val clickMod = if (onClick != null) Modifier.clickable { onClick() } else Modifier
-    if (glass) {
-        val (posMod, backdrop) = rememberGlassBackdrop()
-        val style = rememberGlassStyle(panel = false)
-        GlassSurface(modifier = Modifier.then(posMod).then(clickMod), style = style, backdrop = backdrop) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                Text(text, fontSize = fontSize, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) colors.primary else colors.onSurfaceVariantSummary, maxLines = 1)
-            }
-        }
-    } else {
-        Box(
-            Modifier.clip(RoundedCornerShape(50)).background(if (selected) colors.primary.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.08f)).then(clickMod).padding(horizontal = 12.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(text, fontSize = fontSize, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) colors.primary else colors.onSurfaceVariantSummary, maxLines = 1)
-        }
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) colors.primary.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.08f))
+            .then(clickMod)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            fontSize = fontSize,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+            maxLines = 1
+        )
     }
 }
 
@@ -950,8 +1012,6 @@ private fun StatusRow(key: String, ok: Boolean, value: String) {
 
 @Composable
 private fun SwitchRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit, scope: String? = null) {
-    val ui = LocalPanelController.current
-    val rev = ui.revision.value
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -962,12 +1022,7 @@ private fun SwitchRow(title: String, summary: String, checked: Boolean, onChange
             Text(summary, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         Spacer(Modifier.width(12.dp))
-        if (remember(rev) { ui.liquidGlass() }) {
-            val (posMod, backdrop) = rememberGlassBackdrop()
-            val style = rememberGlassStyle(panel = false)
-            GlassSwitch(checked = checked, onCheckedChange = onChange, modifier = posMod, style = style, backdrop = backdrop)
-        } else {
-            Switch(checked = checked, onCheckedChange = { onChange(it) })
-        }
+        // Always use Miuix native Switch (solid blue track + crisp solid white thumb, matching 1.0 (1)).
+        Switch(checked = checked, onCheckedChange = { onChange(it) })
     }
 }
