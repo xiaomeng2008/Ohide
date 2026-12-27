@@ -9,6 +9,9 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,11 +21,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.doOnLayout
@@ -34,36 +44,42 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The bottom tab bar as Comma glass, laid out the way Comma's shell lays its own tab bar: the bar is a sibling
- * above the [host] that records the page. Its draw pushes the page (and the bar's glass) under itself, then the
- * icons. The glass therefore refracts whatever page content is scrolled beneath the bar, not just the wallpaper.
+ * Floating 4-tab bottom bar rendered with AFK-surf/Comma liquid glass (AGPL-3.0).
  *
- * A press lifts the selected tab's selection into Comma's clear lens ([TabBarLens] + [GlassLens]): a capsule
- * that rises over the bar and past its top and bottom edges, follows the finger along the bar, stretches as it
- * moves, and on release flies to the nearest tab and lands there, choosing it.
+ * The [host] BackdropBlurLayout wraps both BackgroundView and the scrolling ComposeView page,
+ * so drawing [host.drawContent] + [host.drawFloating] here samples live scrolling content directly
+ * without needing a separate offscreen copy and without self-sampling feedback.
+ * No reflection is used anywhere.
  */
 class GlassTabBar(
     context: Context,
     private val host: BackdropBlurLayout,
     controller: ThemeController,
-    private val selected: State<Int>,
+    private val selectedIndex: State<Int>,
     private val items: List<Pair<ImageVector, String>>,
     private val onSelect: (Int) -> Unit
 ) : FrameLayout(context) {
-    private val itemWidth = 84f.px
-    private val barHeight = 60f.px
-    /** The selection pill resting in the bar at the chosen tab. */
-    private val restW = 64f.px
-    private val restH = 48f.px
-    /** The lens, lifted: clearly taller than the bar, so it sticks out above and below it. */
-    private val liftedW = 108f.px
-    private val liftedH = 96f.px
+    private val density get() = resources.displayMetrics.density
+    private val barWidthPx: Int
+        get() {
+            val maxW = (resources.displayMetrics.widthPixels - 32f * density).roundToInt()
+            val targetW = (348f * density).roundToInt()
+            return min(maxW, targetW).coerceAtLeast((240f * density).roundToInt())
+        }
+    private val itemWidthPx: Float get() = barWidthPx.toFloat() / items.size.coerceAtLeast(1)
+    private val barHeightPx: Float get() = 62f * density
+    private val restW: Float get() = (itemWidthPx - 12f * density).coerceAtLeast(48f * density)
+    private val restH: Float get() = 50f * density
+    private val liftedW: Float get() = restW + 22f * density
+    private val liftedH: Float get() = 74f * density
 
     private var hidden = false
     private var pressing = false
+    private var lastSyncedSelection = -1
     private val markBox = RectF()
     private val markList = ArrayList<GlassMark>(1)
 
@@ -80,8 +96,27 @@ class GlassTabBar(
         addView(ComposeView(context).apply {
             setContent {
                 MiuixTheme(controller = controller) {
-                    Row(Modifier.width((itemWidth * items.size).toDp()).height(barHeight.toDp())) {
-                        items.forEachIndexed { index, (icon, label) -> TabItem(icon, label, selected.value == index) }
+                    val cur = selectedIndex.value
+                    if (cur != lastSyncedSelection && width > 0 && !lens.isUp) {
+                        lastSyncedSelection = cur
+                        post { updateMarks(show = true) }
+                    }
+                    Row(
+                        Modifier
+                            .width(barWidthPx.toDp())
+                            .height(barHeightPx.toDp()),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEachIndexed { index, (icon, label) ->
+                            TabItem(
+                                icon = icon,
+                                label = label,
+                                isSelected = cur == index,
+                                widthDp = itemWidthPx.toDp(),
+                                heightDp = barHeightPx.toDp(),
+                                onClick = { selectTab(index) }
+                            )
+                        }
                     }
                 }
             }
@@ -90,14 +125,23 @@ class GlassTabBar(
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> frost() }
     }
 
-    private val Float.px get() = this * resources.displayMetrics.density
-    private fun Float.toDp() = (this / resources.displayMetrics.density).dp
+    private fun Int.toDp() = (this / density).dp
+    private fun Float.toDp() = (this / density).dp
 
-    private fun isNight() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private fun isNight() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private fun itemCenter(index: Int) = itemWidth * index + itemWidth / 2f
+    private fun itemCenter(index: Int) = itemWidthPx * index + itemWidthPx / 2f
 
-    /** The bar's capsule in the host's coordinates; pressing it grows it a little and whitens its glass. */
+    private fun selectTab(index: Int) {
+        val clamped = index.coerceIn(0, items.lastIndex)
+        if (clamped != selectedIndex.value) {
+            onSelect(clamped)
+        }
+        lastSyncedSelection = clamped
+        updateMarks(show = !lens.isUp)
+    }
+
     private fun frost() {
         if (width == 0 || height == 0) return
         if (hidden) {
@@ -108,21 +152,30 @@ class GlassTabBar(
         val dx = (left - host.left).toFloat()
         val dy = (top - host.top).toFloat()
         val capsule = Rect(dx.roundToInt(), dy.roundToInt(), (dx + width).roundToInt(), (dy + height).roundToInt())
-        host.setFloatingGroup(KEY, listOf(GlassShape(capsule, height / 2f)), 0f)
-        host.setGroupPress(KEY, 3f.px.toInt(), 8f.px.toInt(), 0f, if (isNight()) 0.07f else 0.75f)
+        val radius = minOf(width, height) / 2f
+        host.setFloatingGroup(KEY, listOf(GlassShape(capsule, radius)), 0f)
+        host.setGroupPress(
+            KEY,
+            (3f * density).toInt(),
+            (7f * density).toInt(),
+            0f,
+            if (isNight()) 0.14f else 0.78f
+        )
         lens.bar.set(0f, 0f, width.toFloat(), height.toFloat())
         lens.setSizes(restW, restH, liftedW, liftedH)
+        lastSyncedSelection = selectedIndex.value
         updateMarks(show = !lens.isUp)
-        host.invalidate()
-        invalidate()
     }
 
-    /**
-     * The selection pill that lies in the bar's glass at the chosen tab, and how it relates to the lens: while the
-     * lens is lifted it is the selection, so the mark is taken out of the bar's glass and the lens carries it. Landed,
-     * the lens is as flat as the selection and sits exactly where the mark goes, so the mark comes back and the lens
-     * is taken away unseen.
-     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = barWidthPx
+        val h = barHeightPx.roundToInt()
+        super.onMeasure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+        )
+    }
+
     private fun followLens() {
         if (width == 0 || hidden) return
         when {
@@ -136,21 +189,21 @@ class GlassTabBar(
     }
 
     private fun updateMarks(show: Boolean) {
-        if (!show) {
+        if (!show || width == 0 || height == 0 || hidden) {
             host.setFloatingMarks(KEY, emptyList())
             return
         }
         val dx = (left - host.left).toFloat()
         val dy = (top - host.top).toFloat()
-        val cx = dx + itemCenter(selected.value)
+        val cx = dx + itemCenter(selectedIndex.value.coerceIn(0, items.lastIndex))
         val cy = dy + height / 2f
         markBox.set(cx - restW / 2f, cy - restH / 2f, cx + restW / 2f, cy + restH / 2f)
         markList.clear()
-        markList.add(GlassMark(markBox, restH / 2f, 1f))
+        markList.add(GlassMark(RectF(markBox), restH / 2f, 1f))
         host.setFloatingMarks(KEY, markList.toList())
+        invalidate()
     }
 
-    /** What lies under the lens, in this view's coordinates: the page, then the bar's own glass over it. */
     private fun drawUnderLens(canvas: Canvas) {
         canvas.save()
         canvas.translate((host.left - left).toFloat(), (host.top - top).toFloat())
@@ -159,7 +212,6 @@ class GlassTabBar(
         canvas.restore()
     }
 
-    /** The page through the bar (clipped to the bar's capsule), the bar's glass over it, then the lens and icons. */
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
             canvas.save()
@@ -176,7 +228,7 @@ class GlassTabBar(
 
     private fun clampToBar(x: Float) = x.coerceIn(0f, width.toFloat())
 
-    private fun nearestTab(x: Float) = (x / itemWidth).toInt().coerceIn(0, items.size - 1)
+    private fun nearestTab(x: Float) = (x / itemWidthPx).toInt().coerceIn(0, items.lastIndex)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         host.trackPress(KEY, event)
@@ -184,8 +236,7 @@ class GlassTabBar(
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 pressing = true
-                // The lens lifts where the selection rests, then flies under the finger.
-                lens.lift(itemCenter(selected.value))
+                lens.lift(itemCenter(selectedIndex.value))
                 lens.moveTo(clampToBar(event.x))
             }
             MotionEvent.ACTION_MOVE -> if (pressing) {
@@ -194,18 +245,23 @@ class GlassTabBar(
             MotionEvent.ACTION_UP -> if (pressing) {
                 pressing = false
                 val index = nearestTab(clampToBar(event.x))
-                if (index != selected.value) onSelect(index)
+                selectTab(index)
                 lens.drop(itemCenter(index))
+                performClick()
             }
             MotionEvent.ACTION_CANCEL -> if (pressing) {
                 pressing = false
-                lens.drop(itemCenter(selected.value))
+                lens.drop(itemCenter(selectedIndex.value))
             }
         }
         return true
     }
 
-    /** Scrolled away from: the bar drops out of sight and its glass goes with it; back, and it returns. */
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     fun setHidden(value: Boolean) {
         if (hidden == value) return
         hidden = value
@@ -223,23 +279,55 @@ class GlassTabBar(
 
     override fun onDetachedFromWindow() {
         lens.dismiss()
+        host.setFloatingGroup(KEY, emptyList(), 0f)
+        host.setFloatingMarks(KEY, emptyList())
         super.onDetachedFromWindow()
     }
 
     @Composable
-    private fun TabItem(icon: ImageVector, label: String, isSelected: Boolean) {
+    private fun TabItem(
+        icon: ImageVector,
+        label: String,
+        isSelected: Boolean,
+        widthDp: Dp,
+        heightDp: Dp,
+        onClick: () -> Unit
+    ) {
         val tint by animateColorAsState(
             if (isSelected) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             label = "tabTint"
         )
         Column(
-            Modifier.width(itemWidth.toDp()).height(barHeight.toDp()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier
+                .width(widthDp)
+                .height(heightDp)
+                .semantics {
+                    role = Role.Tab
+                    selected = isSelected
+                    contentDescription = label
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Spacer(Modifier.height(10.dp))
-            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp), tint = tint)
-            Spacer(Modifier.height(6.dp))
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint)
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+                tint = tint
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = tint,
+                maxLines = 1
+            )
         }
     }
 
