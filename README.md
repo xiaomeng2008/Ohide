@@ -5,10 +5,17 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.1 | 基于 Ohide v1.0 重组|
-| Zygisk 模块 | `normsg_guard_zygisk`，v1.1 | 仅把面板开关转发为 `debug.normsg.*`|
+| LSPosed APK | `dev.probe.normsg`，v1.3.0 (8) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，4 Tab |
+| Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.1>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.0>
+
+## v1.3.0 界面与交互更新
+
+- **Miuix 优先原生界面**：默认关闭液态玻璃（`ui_liquid_glass = false`），采用原生 Miuix `Card`、`Switch`、`TextField`、`Button` 与悬浮胶囊底栏，无额外玻璃渲染开销。
+- **可选 `AFK-surf/Comma` 液态玻璃**：在「设置」中开启后保存并触发 `Activity.recreate()` 生效；开启时 `BackdropBlurLayout(Mode.GLASS)` 直接包裹背景与滚动正文，顶栏启用 `setTopBand()` 渐进模糊，底栏 `GlassTabBar` 实时采样滚动内容（移除旧反射逻辑）。
+- **四页底部导航**：`首页` / `诊断` / `设置` / `关于`，均补齐无障碍 `contentDescription` / `Role.Tab` 语义；支持下滑收起标题、上滑收起底栏。
+- **沉浸式边到边与自定义背景**：`enableEdgeToEdge()` 透明状态栏与导航栏（小白条沉浸）；两种材质模式均支持本机自定义背景图与统一模糊强度换算（`0..1` → `0..40dp`，冷启动与滑块共用，`0` 保持 `0`）。
 
 ## 功能
 
@@ -17,8 +24,13 @@
 - 安装风险拦截：`RiskDetectDataProvider` 返回空风险，`RealTimeMonitorReceiver` 跳过安装后实时扫描
 - 家庭守护事件拦截：`FamilyGuardProvider.insertSecurityEvent` 丢弃安装风险安全事件
 - 反诈事件静默：`AppRiskProvider.call` 返回 `ret=-3`，适配 `aivoicecalldetect.utils.a/b`，保留 `TrackWrapper.track` 拦截
+- 包名过滤与风险捕获（精简版无微信 Hook、无 C++ 分叉）：
+  - 6 个系统安全组件独立开关（`phonemanager` / `familyguard` / `securityguard` / `packageinstaller` / `remoteguardservice` / `securepay`）
+  - 已捕获风险包列表（刷新 / 清空 / 一键拉黑）与黑名单管理（包名校验、系统包与自身保护）
+  - 可选「自动拉黑隐藏」（**默认关闭**）
+  - 应急关闭属性：`setprop debug.normsg.pkghide 0`
 
-UI 开关（全部可切换，保存于 SharedPreferences）：
+UI 开关（保存于 SharedPreferences）：
 
 - 强制满分 `pm_full_score`
 - 病毒风险强制安全 `pm_virus_safe`
@@ -26,25 +38,30 @@ UI 开关（全部可切换，保存于 SharedPreferences）：
 - 家庭守护事件拦截 `pm_family_guard`
 - 风险数据接口 `provider`
 - 反诈事件静默 `anti_fraud`
+- 包名过滤总开关与 6 目标组件开关、自动拉黑隐藏（默认关）
+- 液态玻璃开关 `ui_liquid_glass`（默认关）、模糊强度 `ui_blur`（默认 `0.5`）、主题 `ui_theme`、自定义背景图 `ui_bg_image`、收起标题 `ui_collapse_title`、收起底栏 `ui_hide_bar`
 
-## 安装
+## 安装与测试
 
-1. 安装 `Ohide-phone-manager-v1.1.apk`
-2. 安装/更新 `Ohide-props-v1.1.zip` 后重启设备
-3. LSPosed 启用 `dev.probe.normsg`，作用域至少勾选：
+1. 安装 `Ohide-v1.3.0.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
+2. 如需同步系统属性，安装/更新纯脚本模块 `normsg_guard_zygisk` 后重启设备
+3. LSPosed 启用 `dev.probe.normsg`，作用域按需勾选：
    - `com.coloros.phonemanager`
    - `com.coloros.familyguard`
-4. 重启手机管家；开关修改后需要重启手机管家，部分项需要重启设备
+   - `com.coloros.securityguard`
+   - `com.android.packageinstaller`
+   - `com.coloros.remoteguardservice`
+   - `com.coloros.securepay`
+4. 重启对应系统组件使开关/黑名单生效；如需临时关闭包名过滤，可执行 `setprop debug.normsg.pkghide 0`
 
 ## 构建
 
-当前公开仓库未包含 `public-build/build.py` 或 `gradlew` 打包脚本，APK 请使用 `panel/` 下的 Gradle 工程配置构建。
+APK 使用 `panel/` 下的 Gradle 工程配置构建（JDK 17 + Gradle 9.4.1，`:app:assembleDebug`）。
 
-Zygisk 模块：把 `zygisk/module/` 下全部内容作为 zip 根打包。
+Zygisk 属性桥接模块：把 `zygisk/module/` 下全部内容作为 zip 根打包。
 
 ## 许可证与致谢
 
 - 本项目整体按 **AGPL-3.0** 分发；许可证全文见 [LICENSE](LICENSE)。
 - 第三方组件许可证与声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[CREDITS.md](CREDITS.md) 和 `LICENSES/`。
-- Comma （AGPL-3.0）；对应源码已包含在 `panel/app/src/main/java/surf/comma/`。
-- 
+- 液态玻璃渲染核心来自 **AFK-surf/Comma**（**AGPL-3.0-only**）；对应源码已包含在 `panel/app/src/main/java/surf/comma/`。
