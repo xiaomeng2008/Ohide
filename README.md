@@ -5,10 +5,18 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.1 (9) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.2 (10) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.1>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.2>
+
+## v1.3.2 界面与交互更新
+
+- **顶栏渐变毛玻璃（回退 `v1.3.1` Comma 顶栏）**：移除 `setTopBand()` / `GlassTopBarOverlay`，双模式统一回到 `v1.3.0` 的 `Scaffold(topBar = ...)` 结构，滚动时启用上高下低的无缝渐变毛玻璃遮罩（`0.94 -> 0.68 -> 0.28 -> 0.0`），无硬接缝、无空转循环。
+- **底栏切换动效**：保留 `v1.3.1` 纯图标 `26dp`、`HomeHouseIcon` 与 `8dp` 透镜限位；纯 Miuix 新增弹簧滑动选中胶囊 + `1.14x` 图标缩放，`GlassTabBar` 点击/拖拽均触发弹簧透镜与 `1.14x` 图标缩放。
+- **卡片真实 `AFK-surf/Comma` 液态玻璃**：新增 `GlassCardView`，在 `液态玻璃 (Comma)` 与 `卡片液态玻璃材质` 同时开启时直接调用 `GlassLayers` + `GlassSheet(shadow = false)` 运行真实 AGSL 折射与模糊管线（无双阴影/黑框）。
+- **按钮外部径向泛光**：移除按钮内描边与紧贴阴影，开启 `按钮泛光效果` 后在按钮外部与下方投射柔和径向渐变彩色环境光到卡片表面（不影响原生开关实心白圆钮）。
+- **精简「运行状态」与「关于」**：`诊断` 页 `运行状态` 精简为 4 行直观摘要（保留全部底层检测、6 组件开关、黑名单与捕获功能）；`关于` 页精简为标题/版本与 3 行核心信息卡片。
 
 ## v1.3.1 界面与交互更新
 
@@ -51,7 +59,7 @@ UI 开关（保存于 SharedPreferences）：
 
 ## 安装与测试
 
-1. 安装 `Ohide-v1.3.1.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
+1. 安装 `Ohide-v1.3.2.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
 2. 如需同步系统属性，安装/更新纯脚本模块 `normsg_guard_zygisk` 后重启设备
 3. LSPosed 启用 `dev.probe.normsg`，作用域按需勾选：
    - `com.coloros.phonemanager`

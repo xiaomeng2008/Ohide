@@ -9,6 +9,9 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
@@ -123,7 +127,7 @@ class GlassTabBar(
                                 isSelected = cur == index,
                                 widthDp = itemWidthPx.toDp(),
                                 heightDp = barHeightPx.toDp(),
-                                onClick = { selectTab(index) }
+                                onClick = { selectTab(index, animateHop = true) }
                             )
                         }
                     }
@@ -142,10 +146,15 @@ class GlassTabBar(
 
     private fun itemCenter(index: Int) = itemWidthPx * index + itemWidthPx / 2f
 
-    private fun selectTab(index: Int) {
+    private fun selectTab(index: Int, animateHop: Boolean = false) {
         val clamped = index.coerceIn(0, items.lastIndex)
-        if (clamped != selectedIndex.value) {
+        val prev = selectedIndex.value
+        if (clamped != prev) {
             onSelect(clamped)
+            if (animateHop && !lens.isUp && width > 0) {
+                lens.lift(itemCenter(prev))
+                lens.drop(itemCenter(clamped))
+            }
         }
         lastSyncedSelection = clamped
         updateMarks(show = !lens.isUp)
@@ -312,6 +321,11 @@ class GlassTabBar(
             if (isSelected) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             label = "tabTint"
         )
+        val iconScale by animateFloatAsState(
+            targetValue = if (isSelected) 1.14f else 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+            label = "glassTabScale"
+        )
         Column(
             Modifier
                 .width(widthDp)
@@ -332,7 +346,12 @@ class GlassTabBar(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier
+                    .size(26.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
                 tint = tint
             )
         }
