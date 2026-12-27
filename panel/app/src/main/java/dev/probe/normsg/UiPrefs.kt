@@ -9,6 +9,10 @@ object UiPrefs {
     const val KEY_THEME = "ui_theme"                   // "system" | "light" | "dark"
     const val KEY_BG_IMAGE = "ui_bg_image"             // use the user's picture as the page background
     const val KEY_BLUR = "ui_blur"                     // 0..1, default 0.5 -> 20dp
+    const val KEY_TOP_BAR_BLUR = "ui_top_bar_blur"     // 0..1, default 0.65 -> frosted top bar
+    const val KEY_BG_SCALE = "ui_bg_scale"             // 1.0..3.0 custom bg zoom
+    const val KEY_BG_OFFSET_X = "ui_bg_offset_x"       // -1..1 custom bg horizontal pan
+    const val KEY_BG_OFFSET_Y = "ui_bg_offset_y"       // -1..1 custom bg vertical pan
     const val KEY_COLLAPSE_TITLE = "ui_collapse_title"
     const val KEY_HIDE_BAR = "ui_hide_bar"
     const val KEY_LIQUID_GLASS = "ui_liquid_glass"         // AFK-surf/Comma liquid glass toggle (default off)
@@ -50,6 +54,24 @@ object UiPrefs {
     fun blurToPx(value: Float, density: Float): Float = value.coerceIn(0f, 1f) * MAX_BLUR_DP * density
 
     fun blurRadiusPx(ctx: Context): Float = blurToPx(blur(ctx), ctx.resources.displayMetrics.density)
+
+    /** Top bar frosted blur strength 0..1; default 0.65 so scrolling content reads clearly frosted. */
+    fun topBarBlur(ctx: Context): Float = prefs(ctx).getFloat(KEY_TOP_BAR_BLUR, 0.65f).coerceIn(0f, 1f)
+    fun setTopBarBlur(ctx: Context, value: Float) =
+        prefs(ctx).edit().putFloat(KEY_TOP_BAR_BLUR, value.coerceIn(0f, 1f)).apply()
+
+    /** Custom background zoom & pan (unified "调整图片大小位置"). */
+    fun bgScale(ctx: Context): Float = prefs(ctx).getFloat(KEY_BG_SCALE, 1f).coerceIn(1f, 3f)
+    fun setBgScale(ctx: Context, value: Float) =
+        prefs(ctx).edit().putFloat(KEY_BG_SCALE, value.coerceIn(1f, 3f)).apply()
+
+    fun bgOffsetX(ctx: Context): Float = prefs(ctx).getFloat(KEY_BG_OFFSET_X, 0f).coerceIn(-1f, 1f)
+    fun setBgOffsetX(ctx: Context, value: Float) =
+        prefs(ctx).edit().putFloat(KEY_BG_OFFSET_X, value.coerceIn(-1f, 1f)).apply()
+
+    fun bgOffsetY(ctx: Context): Float = prefs(ctx).getFloat(KEY_BG_OFFSET_Y, 0f).coerceIn(-1f, 1f)
+    fun setBgOffsetY(ctx: Context, value: Float) =
+        prefs(ctx).edit().putFloat(KEY_BG_OFFSET_Y, value.coerceIn(-1f, 1f)).apply()
 
     fun collapseTitle(ctx: Context) = prefs(ctx).getBoolean(KEY_COLLAPSE_TITLE, true)
     fun setCollapseTitle(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_COLLAPSE_TITLE, value).apply()

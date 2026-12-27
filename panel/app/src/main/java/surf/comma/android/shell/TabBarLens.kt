@@ -97,16 +97,16 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
     private val jelly = DesignSpring(this, STRETCH, JELLY, 0.001f)
     private var maxOverhangPx = 8f * density
 
-    /** Tunes spring bounce/stiffness live from 0 (soft) to 1 (bouncy). */
+    /**
+     * Tunes true spring elasticity (damping ratio / bounce & overshoot) from 0 (soft, overdamped)
+     * to 1 (bouncy, underdamped), keeping response speed (stiffness) steady.
+     */
     fun setElasticity(value: Float) {
         val e = value.coerceIn(0f, 1f)
-        val damping = (0.98f - 0.34f * e).coerceIn(0.50f, 0.98f)
-        val followStiff = 340f + 160f * e
-        val riseStiff = 460f + 160f * e
-        val jellyStiff = 440f + 180f * e
-        move.use(DesignMotion.SpringToken(followStiff, damping))
-        rise.use(DesignMotion.SpringToken(riseStiff, (damping + 0.04f).coerceAtMost(0.98f)))
-        jelly.use(DesignMotion.SpringToken(jellyStiff, (damping - 0.14f).coerceAtLeast(0.42f)))
+        val damping = (0.96f - 0.52f * e).coerceIn(0.42f, 0.96f)
+        move.use(DesignMotion.SpringToken(FOLLOW.stiffness, damping))
+        rise.use(DesignMotion.SpringToken(RISE.stiffness, (damping + 0.06f).coerceAtMost(0.98f)))
+        jelly.use(DesignMotion.SpringToken(JELLY.stiffness, (damping - 0.08f).coerceAtLeast(0.36f)))
     }
 
     /** Controlled left/right protrusion bound past the capsule edge. */

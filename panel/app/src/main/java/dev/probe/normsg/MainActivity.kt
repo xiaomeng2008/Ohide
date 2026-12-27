@@ -32,7 +32,11 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -410,7 +414,46 @@ class PanelController(
         val file = File(activity.filesDir, UiPrefs.BG_FILE)
         hasBackgroundImage.value = UiPrefs.useBgImage(activity) && file.isFile
         background.loadImage(if (hasBackgroundImage.value) file else null)
+        applyBackgroundTransform()
         host?.invalidate()
+    }
+
+    fun applyBackgroundTransform() {
+        background.setTransform(
+            scale = UiPrefs.bgScale(activity),
+            offsetX = UiPrefs.bgOffsetX(activity),
+            offsetY = UiPrefs.bgOffsetY(activity)
+        )
+        host?.invalidate()
+    }
+
+    fun bgScale(): Float = UiPrefs.bgScale(activity)
+    fun setBgScale(value: Float) {
+        UiPrefs.setBgScale(activity, value.coerceIn(1f, 3f))
+        applyBackgroundTransform()
+        revision.value++
+    }
+
+    fun bgOffsetX(): Float = UiPrefs.bgOffsetX(activity)
+    fun setBgOffsetX(value: Float) {
+        UiPrefs.setBgOffsetX(activity, value.coerceIn(-1f, 1f))
+        applyBackgroundTransform()
+        revision.value++
+    }
+
+    fun bgOffsetY(): Float = UiPrefs.bgOffsetY(activity)
+    fun setBgOffsetY(value: Float) {
+        UiPrefs.setBgOffsetY(activity, value.coerceIn(-1f, 1f))
+        applyBackgroundTransform()
+        revision.value++
+    }
+
+    fun resetBgTransform() {
+        UiPrefs.setBgScale(activity, 1f)
+        UiPrefs.setBgOffsetX(activity, 0f)
+        UiPrefs.setBgOffsetY(activity, 0f)
+        applyBackgroundTransform()
+        revision.value++
     }
 
     fun blur(): Float = UiPrefs.blur(activity)
@@ -420,6 +463,12 @@ class PanelController(
         UiPrefs.setBlur(activity, clamped)
         host?.blurRadiusPx = UiPrefs.blurToPx(clamped, activity.resources.displayMetrics.density)
         host?.invalidate()
+        revision.value++
+    }
+
+    fun topBarBlur(): Float = UiPrefs.topBarBlur(activity)
+    fun setTopBarBlur(value: Float) {
+        UiPrefs.setTopBarBlur(activity, value.coerceIn(0f, 1f))
         revision.value++
     }
 
@@ -465,6 +514,8 @@ fun GuardApp(
     val rev = ui.revision.value
     val collapseTitle = remember(rev) { ui.collapseTitle() }
     val hideBar = remember(rev) { ui.hideBar() }
+    val topBarBlur = remember(rev) { ui.topBarBlur() }
+    val elasticity = remember(rev) { ui.glassElasticity() }
     val hasBgImage by ui.hasBackgroundImage
 
     val scrolls = remember { List(4) { ScrollState(0) } }
@@ -507,17 +558,19 @@ fun GuardApp(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                val peak = if (hasBgImage) 0.78f else 0.94f
-                val mid = if (hasBgImage) 0.48f else 0.68f
-                val low = if (hasBgImage) 0.16f else 0.28f
+                val base = topBarBlur.coerceIn(0f, 1f)
+                val peak = ((if (hasBgImage) 0.56f else 0.72f) + (if (hasBgImage) 0.40f else 0.28f) * base).coerceIn(0f, 1f)
+                val mid = ((if (hasBgImage) 0.34f else 0.48f) + (if (hasBgImage) 0.38f else 0.32f) * base).coerceIn(0f, 1f)
+                val low = ((if (hasBgImage) 0.12f else 0.18f) + (if (hasBgImage) 0.22f else 0.22f) * base).coerceIn(0f, 1f)
+                val effectiveAlpha = (veilAlpha * (0.25f + 0.75f * base)).coerceIn(0f, 1f)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to surface.copy(alpha = peak * veilAlpha),
-                                0.48f to surface.copy(alpha = mid * veilAlpha),
-                                0.80f to surface.copy(alpha = low * veilAlpha),
+                                0.0f to surface.copy(alpha = peak * effectiveAlpha),
+                                0.46f to surface.copy(alpha = mid * effectiveAlpha),
+                                0.78f to surface.copy(alpha = low * effectiveAlpha),
                                 1.0f to Color.Transparent
                             )
                         )
@@ -576,6 +629,7 @@ fun GuardApp(
                     items = tabItems,
                     selectedIndex = tab,
                     hasBgImage = hasBgImage,
+                    elasticity = elasticity,
                     onSelect = onSelect
                 )
             }
@@ -588,6 +642,7 @@ private fun MiuixBottomBar(
     items: List<Pair<ImageVector, String>>,
     selectedIndex: Int,
     hasBgImage: Boolean,
+    elasticity: Float,
     onSelect: (Int) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -599,9 +654,18 @@ private fun MiuixBottomBar(
     val barColor = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (hasBgImage) 0.86f else 0.96f)
     val pillColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
 
+    // Keep stiffness constant so elasticity purely tunes spring dampingRatio (bounce/overshoot).
+    val damping = (0.96f - 0.52f * elasticity.coerceIn(0f, 1f)).coerceIn(0.42f, 0.96f)
+    var barPressed by remember { mutableStateOf(false) }
+    val barScale by animateFloatAsState(
+        targetValue = if (barPressed) 1.0486f else 1f,
+        animationSpec = spring(dampingRatio = damping, stiffness = 420f),
+        label = "miuixBarScale"
+    )
+
     val pillOffset by animateDpAsState(
         targetValue = tabW * selectedIndex.coerceIn(0, items.lastIndex),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = damping, stiffness = Spring.StiffnessMediumLow),
         label = "miuixPillSlide"
     )
 
@@ -609,6 +673,10 @@ private fun MiuixBottomBar(
         modifier = Modifier
             .width(barW)
             .height(62.dp)
+            .graphicsLayer {
+                scaleX = barScale
+                scaleY = barScale
+            }
             .shadow(
                 elevation = 10.dp,
                 shape = CircleShape,
@@ -617,6 +685,14 @@ private fun MiuixBottomBar(
             )
             .clip(CircleShape)
             .background(barColor)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    barPressed = true
+                    waitForUpOrCancellation()
+                    barPressed = false
+                }
+            }
             .padding(horizontal = padH, vertical = 6.dp)
     ) {
         Box(
@@ -639,7 +715,7 @@ private fun MiuixBottomBar(
                 )
                 val iconScale by animateFloatAsState(
                     targetValue = if (isSelected) 1.14f else 1f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = damping, stiffness = Spring.StiffnessMediumLow),
                     label = "miuixTabScale"
                 )
                 Box(
@@ -836,32 +912,26 @@ private fun DiagnosticsScreen(
                 first = false
             }
             when {
-                s == null -> { line(); InfoRow("模块状态", if (loading) "读取中…" else "未读取") }
-                s.error != null -> { line(); InfoRow("模块状态", s.error ?: "读取失败") }
-                !s.rootOk -> { line(); InfoRow("模块状态", "未获取 root 权限") }
+                s == null -> { line(); InfoRow("状态", if (loading) "读取中…" else "未读取") }
+                s.error != null -> { line(); InfoRow("读取失败", s.error ?: "") }
+                !s.rootOk -> { line(); InfoRow("root 权限", "未授权") }
                 else -> {
-                    val procsOk = s.pmRunning && s.familyGuardRunning
-                    val hooksOk = s.pmHookReady && s.fgHookReady
                     line(); StatusRow(
-                        "模块状态",
-                        true,
-                        if (s.propsModuleVersion.isNotEmpty()) "已运行 · ${s.propsModuleVersion}" else "已运行"
-                    )
-                    line(); StatusRow(
-                        "进程与 Hook",
-                        procsOk && hooksOk,
-                        when {
-                            procsOk && hooksOk -> "就绪"
-                            !procsOk -> "目标进程未全部运行"
-                            else -> "Hook 日志未捕获"
-                        }
-                    )
-                    line(); InfoRow("风险拦截", "${s.providerBlockedCount} 次")
-                    line(); StatusRow(
-                        "属性桥接",
+                        "属性桥接模块",
                         s.propsModuleVersion.isNotEmpty(),
-                        if (s.propsModuleVersion.isNotEmpty()) "已安装" else "未安装"
+                        if (s.propsModuleVersion.isNotEmpty()) s.propsModuleVersion else "未安装"
                     )
+                    line(); StatusRow("手机管家进程", s.pmRunning, if (s.pmRunning) "运行中" else "未运行")
+                    line(); StatusRow("家庭守护进程", s.familyGuardRunning, if (s.familyGuardRunning) "运行中" else "未运行")
+                    line(); StatusRow("管家 Hook 日志", s.pmHookReady, if (s.pmHookReady) "已就绪" else "未捕获")
+                    line(); StatusRow("家庭守护 Hook", s.fgHookReady, if (s.fgHookReady) "已就绪" else "未捕获")
+                    line(); InfoRow("AppRiskProvider 拦截", "${s.providerBlockedCount} 次")
+                    line(); InfoRow("pmfullscore / pmvirus", "${s.propFullScore.ifEmpty { "-" }} / ${s.propVirusSafe.ifEmpty { "-" }}")
+                    line(); InfoRow("pminstallrisk / pmfamilyguard", "${s.propInstallRisk.ifEmpty { "-" }} / ${s.propFamilyGuard.ifEmpty { "-" }}")
+                    line(); InfoRow("provider / antifraud", "${s.propProvider.ifEmpty { "-" }} / ${s.propAntiFraud.ifEmpty { "-" }}")
+                    if (s.upstreamWxhVersion.isNotEmpty()) {
+                        line(); StatusRow("原版 wxhelper_zygisk_hide", true, s.upstreamWxhVersion)
+                    }
                 }
             }
             RowDivider()
@@ -1038,11 +1108,15 @@ private fun SettingsScreen(
     val rev = ui.revision.value
     val theme = remember(rev) { ui.theme() }
     val blur = remember(rev) { ui.blur() }
+    val topBarBlur = remember(rev) { ui.topBarBlur() }
     val elasticity = remember(rev) { ui.glassElasticity() }
     val glassCards = remember(rev) { ui.glassCards() }
     val buttonGlow = remember(rev) { ui.buttonGlow() }
     val collapse = remember(rev) { ui.collapseTitle() }
     val hideBar = remember(rev) { ui.hideBar() }
+    val bgScale = remember(rev) { ui.bgScale() }
+    val bgOffsetX = remember(rev) { ui.bgOffsetX() }
+    val bgOffsetY = remember(rev) { ui.bgOffsetY() }
     val hasImage by ui.hasBackgroundImage
     var useImage by remember(rev) { mutableStateOf(UiPrefs.useBgImage(ctx)) }
 
@@ -1070,8 +1144,8 @@ private fun SettingsScreen(
             )
             RowDivider()
             SwitchRow(
-                title = "按钮泛光效果",
-                summary = "为操作胶囊按钮增加柔和主题色外泛光，不影响开关圆钮。",
+                title = "控件泛光效果",
+                summary = "为操作按钮与滑块轨道增加柔和主题色外泛光，不影响开关圆钮。",
                 checked = buttonGlow,
                 onChange = { ui.setButtonGlow(it) }
             )
@@ -1087,17 +1161,44 @@ private fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Slider(
+                GlowSlider(
                     value = blur,
                     onValueChange = { ui.setBlur(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    valueRange = 0f..1f
+                    valueRange = 0f..1f,
+                    glowEnabled = buttonGlow
                 )
             }
             RowDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("底栏透镜弹性", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text("顶栏模糊", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text(
+                        "${(topBarBlur * 100).roundToInt()}%",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                GlowSlider(
+                    value = topBarBlur,
+                    onValueChange = { ui.setTopBarBlur(it) },
+                    valueRange = 0f..1f,
+                    glowEnabled = buttonGlow
+                )
+            }
+            RowDivider()
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("底栏与透镜弹性", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "仅调整回弹幅度（阻尼），保持响应速度一致。",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
                     Text(
                         "${(elasticity * 100).roundToInt()}%",
                         fontSize = 14.sp,
@@ -1112,11 +1213,11 @@ private fun SettingsScreen(
                     ChoiceChip("Q弹", elasticity > 0.70f) { ui.setGlassElasticity(0.90f) }
                 }
                 Spacer(Modifier.height(6.dp))
-                Slider(
+                GlowSlider(
                     value = elasticity,
                     onValueChange = { ui.setGlassElasticity(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    valueRange = 0f..1f
+                    valueRange = 0f..1f,
+                    glowEnabled = buttonGlow
                 )
             }
             RowDivider()
@@ -1155,6 +1256,51 @@ private fun SettingsScreen(
                         useImage = false
                         ui.removeBackground()
                     })
+                }
+            }
+            if (hasImage) {
+                RowDivider()
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("调整图片大小位置", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        ActionButton(text = "重置", subtle = true, onClick = { ui.resetBgTransform() })
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("缩放大小", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("${String.format(java.util.Locale.US, "%.2f", bgScale)}x", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    GlowSlider(
+                        value = bgScale,
+                        onValueChange = { ui.setBgScale(it) },
+                        valueRange = 1f..3f,
+                        glowEnabled = buttonGlow
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("左右位置", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("${(bgOffsetX * 100).roundToInt()}%", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    GlowSlider(
+                        value = bgOffsetX,
+                        onValueChange = { ui.setBgOffsetX(it) },
+                        valueRange = -1f..1f,
+                        glowEnabled = buttonGlow
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("上下位置", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("${(bgOffsetY * 100).roundToInt()}%", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    GlowSlider(
+                        value = bgOffsetY,
+                        onValueChange = { ui.setBgOffsetY(it) },
+                        valueRange = -1f..1f,
+                        glowEnabled = buttonGlow
+                    )
                 }
             }
         }
@@ -1214,8 +1360,23 @@ private fun AboutScreen(
             RowDivider()
             InfoRow("应急开关", "debug.normsg.pkghide=0")
             RowDivider()
-            InfoRow("开源许可", "AFK-surf/Comma · AGPL-3.0")
+            InfoRow("开源许可", "AFK-surf/Comma · AGPL-3.0-only")
         }
+        Spacer(Modifier.height(20.dp))
+        Column(Modifier.fillMaxWidth()) {
+            SectionTitle("功能概览")
+            PanelCard(hasBgImage) {
+                InfoRow("系统安全组件", "手机管家 / 家庭守护 / 安全守护等 6 个目标")
+                RowDivider()
+                InfoRow("包名隐藏与黑名单", "自定义列表、保护系统包与自身")
+                RowDivider()
+                InfoRow("风险捕获与静默", "拦截 AppRiskProvider 与反诈上报")
+                RowDivider()
+                InfoRow("属性桥接模块", "同步 debug.normsg.* 开关状态")
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        HintText("液态玻璃渲染与底栏透镜动效源自 AFK-surf/Comma (AGPL-3.0-only)。如需临时关闭包名过滤，可执行 setprop debug.normsg.pkghide 0。")
     }
 }
 
@@ -1235,6 +1396,7 @@ private fun PanelCard(
     val ui = LocalPanelController.current
     val rev = ui.revision.value
     val useGlassCard = remember(rev) { ui.glassCards() }
+    val blurStrength = remember(rev) { ui.blur() }
     val scrollOffset = LocalScrollOffset.current
     val realCommaGlass = useGlassCard && ui.liquidGlassEnabled
     val cardShape = RoundedCornerShape(22.dp)
@@ -1255,6 +1417,7 @@ private fun PanelCard(
                         source = ui.background,
                         cornerRadiusDp = 22f,
                         tint = tintColor,
+                        blur = blurStrength,
                         scrollOffset = scrollOffset
                     )
                 },
@@ -1390,6 +1553,56 @@ private fun ChoiceChip(text: String, isSelected: Boolean, onClick: () -> Unit) {
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun GlowSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    glowEnabled: Boolean
+) {
+    val glowTint = MiuixTheme.colorScheme.primary
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (glowEnabled && frac > 0.01f) {
+                    Modifier.drawBehind {
+                        val trackW = (size.width * frac).coerceAtLeast(size.height * 0.9f)
+                        val padX = 18.dp.toPx()
+                        val padY = 14.dp.toPx()
+                        val cx = trackW * 0.5f
+                        val cy = size.height * 0.5f
+                        val rx = trackW * 0.5f + padX
+                        val ry = size.height * 0.5f + padY
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                0.0f to glowTint.copy(alpha = 0.24f),
+                                0.45f to glowTint.copy(alpha = 0.14f),
+                                0.80f to glowTint.copy(alpha = 0.05f),
+                                1.0f to Color.Transparent,
+                                center = Offset(cx, cy),
+                                radius = maxOf(rx, ry)
+                            ),
+                            topLeft = Offset(cx - rx, cy - ry),
+                            size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            valueRange = valueRange
         )
     }
 }

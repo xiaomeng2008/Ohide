@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.doOnLayout
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import surf.comma.android.shell.TabBarLens
 import surf.comma.android.ui.widget.BackdropBlurLayout
 import surf.comma.android.ui.widget.GlassMark
@@ -88,17 +91,41 @@ class GlassTabBar(
     private val markList = ArrayList<GlassMark>(1)
 
     private val maxOverhangPx: Float get() = 8f * density
+    private val barScaleXSpring = SpringAnimation(this, DynamicAnimation.SCALE_X, 1f).apply {
+        spring = SpringForce(1f).setStiffness(420f).setDampingRatio(0.72f)
+    }
+    private val barScaleYSpring = SpringAnimation(this, DynamicAnimation.SCALE_Y, 1f).apply {
+        spring = SpringForce(1f).setStiffness(420f).setDampingRatio(0.72f)
+    }
+    private val barShiftXSpring = SpringAnimation(this, DynamicAnimation.TRANSLATION_X, 0f).apply {
+        spring = SpringForce(0f).setStiffness(380f).setDampingRatio(0.72f)
+    }
 
     private val lens = TabBarLens(context) { canvas -> drawUnderLens(canvas) }.apply {
         visibility = GONE
+        growth = BAR_PRESS_GROWTH
         setMaxOverhang(maxOverhangPx)
         setElasticity(UiPrefs.glassElasticity(context))
         onChanged = { followLens() }
     }
 
-    /** Updates the bottom-bar lens spring elasticity live (0 = soft, 0.5 = standard, 1 = bouncy). */
+    /** Updates spring elasticity (damping ratio / bounce) live for BOTH the bar capsule and lens. */
     fun setElasticity(value: Float) {
-        lens.setElasticity(value)
+        val e = value.coerceIn(0f, 1f)
+        val damping = (0.96f - 0.52f * e).coerceIn(0.42f, 0.96f)
+        barScaleXSpring.spring.dampingRatio = damping
+        barScaleYSpring.spring.dampingRatio = damping
+        barShiftXSpring.spring.dampingRatio = damping
+        lens.setElasticity(e)
+    }
+
+    private fun animateBarPress(active: Boolean, dragDeltaPx: Float = 0f) {
+        val sx = if (active) 1f + BAR_PRESS_GROWTH else 1f
+        val sy = if (active) 1f + BAR_PRESS_GROWTH * 0.78f else 1f
+        val tx = if (active) (dragDeltaPx * 0.04f).coerceIn(-6f * density, 6f * density) else 0f
+        barScaleXSpring.animateToFinalPosition(sx)
+        barScaleYSpring.animateToFinalPosition(sy)
+        barShiftXSpring.animateToFinalPosition(tx)
     }
 
     private var iconsView: ComposeView? = null
@@ -265,20 +292,26 @@ class GlassTabBar(
 
     private fun nearestTab(x: Float) = (x / itemWidthPx).toInt().coerceIn(0, items.lastIndex)
 
+    private var touchStartX = 0f
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         host.trackPress(KEY, event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 pressing = true
+                touchStartX = event.x
+                animateBarPress(active = true, dragDeltaPx = 0f)
                 lens.lift(itemCenter(selectedIndex.value))
                 lens.moveTo(clampToBar(event.x))
             }
             MotionEvent.ACTION_MOVE -> if (pressing) {
+                animateBarPress(active = true, dragDeltaPx = event.x - touchStartX)
                 lens.moveTo(clampToBar(event.x))
             }
             MotionEvent.ACTION_UP -> if (pressing) {
                 pressing = false
+                animateBarPress(active = false)
                 val index = nearestTab(clampToBar(event.x))
                 selectTab(index)
                 lens.drop(itemCenter(index))
@@ -286,6 +319,7 @@ class GlassTabBar(
             }
             MotionEvent.ACTION_CANCEL -> if (pressing) {
                 pressing = false
+                animateBarPress(active = false)
                 lens.drop(itemCenter(selectedIndex.value))
             }
         }
@@ -370,5 +404,7 @@ class GlassTabBar(
 
     private companion object {
         const val KEY = "tabs"
+        /** Exact press growth from AFK-surf/Comma TabBarMetrics.PRESS_GROWTH (g = 1 + 0.0486 * L). */
+        const val BAR_PRESS_GROWTH = 0.0486f
     }
 }

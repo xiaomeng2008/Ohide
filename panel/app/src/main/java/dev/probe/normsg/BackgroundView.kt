@@ -29,9 +29,23 @@ class BackgroundView(context: Context) : View(context) {
         }
 
     private var bitmap: Bitmap? = null
+    private var bgScale: Float = 1f
+    private var bgOffsetX: Float = 0f
+    private var bgOffsetY: Float = 0f
 
     fun loadImage(file: File?) {
         bitmap = decode(file)
+        invalidate()
+    }
+
+    fun setTransform(scale: Float, offsetX: Float, offsetY: Float) {
+        val s = scale.coerceIn(1f, 3f)
+        val ox = offsetX.coerceIn(-1f, 1f)
+        val oy = offsetY.coerceIn(-1f, 1f)
+        if (bgScale == s && bgOffsetX == ox && bgOffsetY == oy) return
+        bgScale = s
+        bgOffsetX = ox
+        bgOffsetY = oy
         invalidate()
     }
 
@@ -41,10 +55,17 @@ class BackgroundView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val scale = maxOf(w / bmp.width, h / bmp.height)
+        val baseScale = maxOf(w / bmp.width, h / bmp.height)
+        val scale = baseScale * bgScale
+        val scaledW = bmp.width * scale
+        val scaledH = bmp.height * scale
+        val maxShiftX = ((scaledW - w) / 2f).coerceAtLeast(w * 0.25f)
+        val maxShiftY = ((scaledH - h) / 2f).coerceAtLeast(h * 0.25f)
+        val tx = (w - scaledW) / 2f + bgOffsetX * maxShiftX
+        val ty = (h - scaledH) / 2f + bgOffsetY * maxShiftY
         matrix.reset()
         matrix.setScale(scale, scale)
-        matrix.postTranslate((w - bmp.width * scale) / 2f, (h - bmp.height * scale) / 2f)
+        matrix.postTranslate(tx, ty)
         canvas.drawBitmap(bmp, matrix, paint)
         canvas.drawRect(0f, 0f, w, h, scrim)
     }

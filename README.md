@@ -5,10 +5,21 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.2 (10) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.3 (11) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.2>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.3>
+
+## v1.3.3 界面与交互更新
+
+- **修复透明卡片与模糊滑块联动**：修正 `GlassCardView` 中 `layers.record(...)` 与 `setLayers(...)` 调用顺序，解决卡片全透明不可见问题；将 `玻璃模糊程度` 滑块端到端接入 `GlassCardView` 实时模糊与乳白磨砂高光边缘，并支持冷启动持久化。
+- **顶栏模糊增强与可调**：提高默认顶栏渐变毛玻璃强度（`topBarBlur = 0.65`），并在 `设置` 中新增 `顶栏模糊` 滑块实时调节。
+- **底栏胶囊按压缩放动效**：参考 `AFK-surf/Comma` `ShellTabBar.kt`，在纯 Miuix 与 `GlassTabBar` 双模式为**整个底栏胶囊**加入按压缩放（`BAR_PRESS_GROWTH = 0.0486f`）与弹簧回弹动画，拖拽时支持轻微横向牵引位移。
+- **弹性与速度解耦**：`底栏与透镜弹性`（`柔和` / `标准` / `Q弹` + 滑块）改为仅调整弹簧阻尼 `dampingRatio`，保持刚度 `stiffness`（响应速度）一致。
+- **控件环境泛光（Glow/Bloom）**：新增 `GlowSlider`，开启 `控件泛光效果` 后在滑块轨道与操作按钮周围投射柔和彩色径向环境光，原生开关白圆钮保持纯白实心。
+- **自适应圆角桌面图标**：补齐 `mipmap-anydpi-v26/ic_launcher.xml`、`ic_launcher_round.xml`、`ic_launcher_background.xml` 与留白前景图标。
+- **统一背景图大小与位置调节**：选择自定义背景图后可在 `设置` 中使用 `调整图片大小位置` 统一调整缩放（`1.0x–3.0x`）、左右位置与上下位置，并支持一键重置。
+- **恢复完整诊断与关于概览**：`诊断` 页恢复完整 10 项 `运行状态` 详细指标；`关于` 页新增简洁 `功能概览` 卡片与 `AFK-surf/Comma` (`AGPL-3.0-only`) 致谢说明。
 
 ## v1.3.2 界面与交互更新
 
@@ -59,7 +70,7 @@ UI 开关（保存于 SharedPreferences）：
 
 ## 安装与测试
 
-1. 安装 `Ohide-v1.3.2.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
+1. 安装 `Ohide-v1.3.3.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
 2. 如需同步系统属性，安装/更新纯脚本模块 `normsg_guard_zygisk` 后重启设备
 3. LSPosed 启用 `dev.probe.normsg`，作用域按需勾选：
    - `com.coloros.phonemanager`
