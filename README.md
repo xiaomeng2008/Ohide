@@ -5,10 +5,18 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.0 (8) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.1 (9) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.0>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.1>
+
+## v1.3.1 界面与交互更新
+
+- **纯图标悬浮底栏（双模式统一）**：`首页` 改为圆角小房子图标（`HomeHouseIcon`）；隐藏 `首页` / `诊断` / `设置` / `关于` 的视觉文字标签（保留完整 `contentDescription` / `Role.Tab` 无障碍语义）；4 个图标放大至 `26dp`，更舒展清晰。
+- **底栏透镜左右限位**：`GlassTabBar` 透镜拖拽/按压时允许受控轻微突出（`maxOverhangPx = 8dp`），在 `moveTo` / `drop` / `frame` 全链路严格限位，避免越出胶囊范围。
+- **顶栏实时模糊修复**：将 `TopAppBar` 移至 `BackdropBlurLayout` 上方的独立 `GlassTopBarOverlay` `ComposeView`，正文通过 `topPadding` 滚到顶栏背后，并由 `setTopOverflow(scroll.value > 4)` 驱动 `setTopBand()` 渐进模糊。
+- **液态玻璃弹性与质感选项**：设置页新增 `底栏透镜弹性`（`柔和` / `标准` / `Q弹` 预设 + 滑块，实时联动 `TabBarLens` / `DesignSpring`）、`卡片液态玻璃材质`（默认关）与 `按钮泛光效果`（默认关，不影响开关圆钮）。
+- **连续切页动画**：纯 Miuix 与液态玻璃双模式均采用 `AnimatedContent` 方向性水平滑动 + 淡入淡出转场。
 
 ## v1.3.0 界面与交互更新
 
@@ -39,11 +47,11 @@ UI 开关（保存于 SharedPreferences）：
 - 风险数据接口 `provider`
 - 反诈事件静默 `anti_fraud`
 - 包名过滤总开关与 6 目标组件开关、自动拉黑隐藏（默认关）
-- 液态玻璃开关 `ui_liquid_glass`（默认关）、模糊强度 `ui_blur`（默认 `0.5`）、主题 `ui_theme`、自定义背景图 `ui_bg_image`、收起标题 `ui_collapse_title`、收起底栏 `ui_hide_bar`
+- 液态玻璃开关 `ui_liquid_glass`（默认关）、模糊强度 `ui_blur`（默认 `0.5`）、透镜弹性 `ui_glass_elasticity`（默认 `0.5`）、卡片玻璃 `ui_glass_cards`（默认关）、按钮泛光 `ui_button_glow`（默认关）、主题 `ui_theme`、自定义背景图 `ui_bg_image`、收起标题 `ui_collapse_title`、收起底栏 `ui_hide_bar`
 
 ## 安装与测试
 
-1. 安装 `Ohide-v1.3.0.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
+1. 安装 `Ohide-v1.3.1.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
 2. 如需同步系统属性，安装/更新纯脚本模块 `normsg_guard_zygisk` 后重启设备
 3. LSPosed 启用 `dev.probe.normsg`，作用域按需勾选：
    - `com.coloros.phonemanager`

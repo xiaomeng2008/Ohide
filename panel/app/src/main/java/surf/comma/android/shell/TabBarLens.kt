@@ -95,6 +95,32 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
     private val move = DesignSpring(this, CENTER, FOLLOW)
     private val rise = DesignSpring(this, LIFT, RISE, 0.002f)
     private val jelly = DesignSpring(this, STRETCH, JELLY, 0.001f)
+    private var maxOverhangPx = 8f * density
+
+    /** Tunes spring bounce/stiffness live from 0 (soft) to 1 (bouncy). */
+    fun setElasticity(value: Float) {
+        val e = value.coerceIn(0f, 1f)
+        val damping = (0.98f - 0.34f * e).coerceIn(0.50f, 0.98f)
+        val followStiff = 340f + 160f * e
+        val riseStiff = 460f + 160f * e
+        val jellyStiff = 440f + 180f * e
+        move.use(DesignMotion.SpringToken(followStiff, damping))
+        rise.use(DesignMotion.SpringToken(riseStiff, (damping + 0.04f).coerceAtMost(0.98f)))
+        jelly.use(DesignMotion.SpringToken(jellyStiff, (damping - 0.14f).coerceAtLeast(0.42f)))
+    }
+
+    /** Controlled left/right protrusion bound past the capsule edge. */
+    fun setMaxOverhang(px: Float) {
+        maxOverhangPx = px.coerceAtLeast(0f)
+    }
+
+    private fun clampCenter(raw: Float): Float {
+        if (bar.isEmpty) return raw
+        val half = restWidth / 2f
+        val minC = bar.left + half - maxOverhangPx
+        val maxC = bar.right - half + maxOverhangPx
+        return if (minC <= maxC) raw.coerceIn(minC, maxC) else bar.centerX()
+    }
 
     private var liftNanos = 0L
     /** It has landed and lies flat on the selection, until its owner takes it away. */
@@ -165,14 +191,15 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
         onChanged?.invoke()
     }
 
-    fun moveTo(x: Float) = move.animateTo(x)
+    fun moveTo(x: Float) = move.animateTo(clampCenter(x))
 
     /** Lands at [x], where the selection will rest, once it has got there. */
     fun drop(x: Float) {
         if (visibility != VISIBLE) return
-        move.animateTo(x)
+        val clamped = clampCenter(x)
+        move.animateTo(clamped)
         removeCallbacks(land)
-        val distance = abs(x - center) / density
+        val distance = abs(clamped - center) / density
         if (distance > ARRIVED_DP) {
             flyingTo = x
             // It lands on arrival; this only covers a flight that never reports getting there.
@@ -241,7 +268,13 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
         val width = lensSize(restWidth, liftedWidth, lift) * (1f + (lensWidthShare(stretch) - 1f) * up)
         val height = lensSize(restHeight, liftedHeight, lift) * (1f + (lensHeightShare(stretch) - 1f) * up)
         val middle = bar.centerY()
-        out.set(center - width / 2f, middle - height / 2f, center + width / 2f, middle + height / 2f)
+        val rawLeft = center - width / 2f
+        val rawRight = center + width / 2f
+        // Keep the drawn lens strictly within bar bounds + maxOverhangPx on both ends.
+        val minL = if (!bar.isEmpty) bar.left - maxOverhangPx else rawLeft
+        val maxR = if (!bar.isEmpty) bar.right + maxOverhangPx else rawRight
+        val clampedLeft = rawLeft.coerceIn(minL, (maxR - width).coerceAtLeast(minL))
+        out.set(clampedLeft, middle - height / 2f, clampedLeft + width, middle + height / 2f)
     }
 
     /** The lens on screen: [frame] grown about the bar's middle with the bar. */

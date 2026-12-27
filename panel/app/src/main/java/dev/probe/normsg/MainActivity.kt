@@ -14,14 +14,21 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -120,13 +127,14 @@ class MainActivity : ComponentActivity() {
         val theme = ThemeController(themeMode)
         val tab = mutableStateOf(0)
         val barHiddenState = mutableStateOf(false)
+        val topCollapsedState = mutableStateOf(false)
 
         background = BackgroundView(this)
         val commaHost = if (isGlassMode) {
             BackdropBlurLayout(this).apply {
                 mode = BackdropBlurLayout.Mode.GLASS
                 blurRadiusPx = UiPrefs.blurRadiusPx(this@MainActivity)
-                setTopBand((112f * resources.displayMetrics.density).roundToInt())
+                setTopBand((116f * resources.displayMetrics.density).roundToInt())
             }
         } else {
             null
@@ -138,6 +146,7 @@ class MainActivity : ComponentActivity() {
             host = commaHost,
             background = background,
             barHiddenState = barHiddenState,
+            topCollapsedState = topCollapsedState,
             liquidGlassEnabled = isGlassMode,
             pickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         )
@@ -166,7 +175,8 @@ class MainActivity : ComponentActivity() {
 
         if (commaHost != null) {
             // Wrap BOTH BackgroundView and the scrolling Compose page inside BackdropBlurLayout
-            // so the top blur band and bottom GlassTabBar sample live scrolling content directly.
+            // so the top blur band (setTopOverflow) and bottom GlassTabBar sample live scrolling
+            // cards and text directly — never just the wallpaper.
             commaHost.addView(
                 background,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -175,6 +185,18 @@ class MainActivity : ComponentActivity() {
                 page,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
+            val topOverlay = ComposeView(this).apply {
+                setContent {
+                    CompositionLocalProvider(LocalPanelController provides controller) {
+                        MiuixTheme(controller = theme) {
+                            GlassTopBarOverlay(
+                                tab = tab.value,
+                                collapsed = topCollapsedState.value
+                            )
+                        }
+                    }
+                }
+            }
             val bar = GlassTabBar(this, commaHost, theme, tab, TAB_ITEMS) { tab.value = it }
             glassBar = bar
             controller.attachBar(bar)
@@ -182,6 +204,14 @@ class MainActivity : ComponentActivity() {
             root.addView(
                 commaHost,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+            root.addView(
+                topOverlay,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP
+                )
             )
             root.addView(
                 bar,
@@ -207,7 +237,11 @@ class MainActivity : ComponentActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            commaHost?.setTopBand(sysBars.top + (64f * resources.displayMetrics.density).roundToInt())
+            val d = resources.displayMetrics.density
+            commaHost?.setTopBand(
+                heightPx = sysBars.top + (88f * d).roundToInt(),
+                solidPx = sysBars.top + (20f * d).roundToInt()
+            )
             glassBar?.let { bar ->
                 (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
                     it.bottomMargin = barBottomMargin(sysBars.bottom)
@@ -254,6 +288,53 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private val HomeHouseIcon: ImageVector by lazy {
+            ImageVector.Builder(
+                name = "HomeHouse",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f
+            ).apply {
+                path(
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.9f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(3.5f, 10.8f)
+                    lineTo(12f, 3.8f)
+                    lineTo(20.5f, 10.8f)
+                }
+                path(
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.9f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(5.8f, 9.6f)
+                    lineTo(5.8f, 19.2f)
+                    quadTo(5.8f, 20.4f, 7f, 20.4f)
+                    lineTo(17f, 20.4f)
+                    quadTo(18.2f, 20.4f, 18.2f, 19.2f)
+                    lineTo(18.2f, 9.6f)
+                }
+                path(
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.9f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(9.8f, 20.4f)
+                    lineTo(9.8f, 14.8f)
+                    quadTo(9.8f, 14f, 10.6f, 14f)
+                    lineTo(13.4f, 14f)
+                    quadTo(14.2f, 14f, 14.2f, 14.8f)
+                    lineTo(14.2f, 20.4f)
+                }
+            }.build()
+        }
+
         private val DiagnosticsIcon: ImageVector by lazy {
             ImageVector.Builder(
                 name = "DiagnosticsPulse",
@@ -281,7 +362,7 @@ class MainActivity : ComponentActivity() {
 
         val TAB_ITEMS: List<Pair<ImageVector, String>> by lazy {
             listOf(
-                MiuixIcons.GridView to "首页",
+                HomeHouseIcon to "首页",
                 DiagnosticsIcon to "诊断",
                 MiuixIcons.Settings to "设置",
                 MiuixIcons.Info to "关于"
@@ -298,6 +379,7 @@ class PanelController(
     private val host: BackdropBlurLayout?,
     val background: BackgroundView,
     val barHiddenState: MutableState<Boolean>,
+    val topCollapsedState: MutableState<Boolean>,
     val liquidGlassEnabled: Boolean,
     private val pickImage: () -> Unit
 ) {
@@ -307,11 +389,18 @@ class PanelController(
 
     fun attachBar(bar: GlassTabBar) {
         this.glassBar = bar
+        bar.setElasticity(UiPrefs.glassElasticity(activity))
     }
 
     fun setBarHidden(hidden: Boolean) {
         barHiddenState.value = hidden
         glassBar?.setHidden(hidden)
+    }
+
+    fun setTopOverflow(overflow: Boolean) {
+        topCollapsedState.value = overflow && UiPrefs.collapseTitle(activity)
+        host?.setTopOverflow(overflow)
+        host?.invalidate()
     }
 
     fun theme(): ColorSchemeMode = UiPrefs.theme(activity)
@@ -348,8 +437,23 @@ class PanelController(
         val clamped = value.coerceIn(0f, 1f)
         UiPrefs.setBlur(activity, clamped)
         host?.blurRadiusPx = UiPrefs.blurToPx(clamped, activity.resources.displayMetrics.density)
+        host?.invalidate()
         revision.value++
     }
+
+    fun glassElasticity(): Float = UiPrefs.glassElasticity(activity)
+    fun setGlassElasticity(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        UiPrefs.setGlassElasticity(activity, clamped)
+        glassBar?.setElasticity(clamped)
+        revision.value++
+    }
+
+    fun glassCards(): Boolean = UiPrefs.glassCards(activity)
+    fun setGlassCards(value: Boolean) = change { UiPrefs.setGlassCards(activity, value) }
+
+    fun buttonGlow(): Boolean = UiPrefs.buttonGlow(activity)
+    fun setButtonGlow(value: Boolean) = change { UiPrefs.setButtonGlow(activity, value) }
 
     fun collapseTitle(): Boolean = UiPrefs.collapseTitle(activity)
     fun setCollapseTitle(value: Boolean) = change { UiPrefs.setCollapseTitle(activity, value) }
@@ -364,6 +468,33 @@ class PanelController(
 
 private val TAB_TITLES = listOf("Ohide", "诊断", "设置", "关于")
 private val TAB_SUBS = listOf("风险拦截 · 手机管家", "状态 · 隐藏 · 黑名单", "外观 · 交互", "模块与开源信息")
+
+@Composable
+private fun GlassTopBarOverlay(tab: Int, collapsed: Boolean) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = statusTop + 10.dp, bottom = 10.dp, start = 20.dp, end = 20.dp)
+    ) {
+        Text(
+            text = TAB_TITLES[tab.coerceIn(0, TAB_TITLES.lastIndex)],
+            fontSize = if (collapsed) 20.sp else 30.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        if (!collapsed) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = TAB_SUBS[tab.coerceIn(0, TAB_SUBS.lastIndex)],
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1
+            )
+        }
+    }
+}
 
 @Composable
 fun GuardApp(
@@ -404,41 +535,86 @@ fun GuardApp(
         ui.setBarHidden(false)
     }
 
-    val topBarScrolled by remember(scroll) { derivedStateOf { scroll.value > 8 } }
+    val topBarScrolled by remember(scroll) { derivedStateOf { scroll.value > 4 } }
+    LaunchedEffect(topBarScrolled, isGlassMode) {
+        if (isGlassMode) {
+            ui.setTopOverflow(topBarScrolled)
+        }
+    }
+
     val topBarBg = when {
-        isGlassMode -> Color.Transparent // Real scroll-sampled blur comes from BackdropBlurLayout.setTopBand
+        isGlassMode -> Color.Transparent
         topBarScrolled -> MiuixTheme.colorScheme.surface.copy(alpha = if (hasBgImage) 0.72f else 0.88f)
         else -> Color.Transparent
     }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottom = navBottom + 104.dp
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                Box(Modifier.background(topBarBg)) {
-                    TopAppBar(
-                        color = Color.Transparent,
-                        title = TAB_TITLES[tab],
-                        largeTitle = TAB_TITLES[tab],
-                        subtitle = TAB_SUBS[tab],
-                        scrollBehavior = if (collapseTitle) scrollBehavior else null
-                    )
+        if (isGlassMode) {
+            // Content extends full height behind the topOverlay blur band so scrolling cards & text
+            // are physically sampled and blurred by BackdropBlurLayout.setTopBand().
+            val glassTopPad = statusTop + 82.dp
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it * dir / 3 } +
+                        fadeIn(spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
+                        (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it * dir / 3 } +
+                            fadeOut(spring(stiffness = Spring.StiffnessMediumLow)))
+                },
+                label = "glassTabTransition"
+            ) { currentTab ->
+                val pageScroll = scrolls[currentTab.coerceIn(0, 3)]
+                when (currentTab) {
+                    0 -> HomeScreen(pageScroll, glassTopPad, listBottom, hasBgImage, true)
+                    1 -> DiagnosticsScreen(pageScroll, glassTopPad, listBottom, hasBgImage)
+                    2 -> SettingsScreen(pageScroll, glassTopPad, listBottom, hasBgImage)
+                    else -> AboutScreen(pageScroll, glassTopPad, listBottom, hasBgImage, true)
                 }
             }
-        ) { padding ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = padding.calculateTopPadding())
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
-            ) {
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val listBottom = navBottom + 104.dp
-                when (tab) {
-                    0 -> HomeScreen(scroll, listBottom, hasBgImage, isGlassMode)
-                    1 -> DiagnosticsScreen(scroll, listBottom, hasBgImage)
-                    2 -> SettingsScreen(scroll, listBottom, hasBgImage)
-                    else -> AboutScreen(scroll, listBottom, hasBgImage, isGlassMode)
+        } else {
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    Box(Modifier.background(topBarBg)) {
+                        TopAppBar(
+                            color = Color.Transparent,
+                            title = TAB_TITLES[tab],
+                            largeTitle = TAB_TITLES[tab],
+                            subtitle = TAB_SUBS[tab],
+                            scrollBehavior = if (collapseTitle) scrollBehavior else null
+                        )
+                    }
+                }
+            ) { padding ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection)
+                ) {
+                    val topPad = padding.calculateTopPadding()
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it * dir / 3 } +
+                                fadeIn(spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
+                                (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it * dir / 3 } +
+                                    fadeOut(spring(stiffness = Spring.StiffnessMediumLow)))
+                        },
+                        label = "miuixTabTransition"
+                    ) { currentTab ->
+                        val pageScroll = scrolls[currentTab.coerceIn(0, 3)]
+                        when (currentTab) {
+                            0 -> HomeScreen(pageScroll, topPad, listBottom, hasBgImage, false)
+                            1 -> DiagnosticsScreen(pageScroll, topPad, listBottom, hasBgImage)
+                            2 -> SettingsScreen(pageScroll, topPad, listBottom, hasBgImage)
+                            else -> AboutScreen(pageScroll, topPad, listBottom, hasBgImage, false)
+                        }
+                    }
                 }
             }
         }
@@ -511,22 +687,12 @@ private fun MiuixBottomBar(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        modifier = Modifier.size(21.dp),
-                        tint = tint
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = tint,
-                        maxLines = 1
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(26.dp),
+                    tint = tint
+                )
             }
         }
     }
@@ -537,6 +703,7 @@ private fun MiuixBottomBar(
 @Composable
 private fun HomeScreen(
     scroll: ScrollState,
+    topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     hasBgImage: Boolean,
     isGlassMode: Boolean
@@ -556,7 +723,7 @@ private fun HomeScreen(
             .fillMaxSize()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = bottomPadding)
+            .padding(top = topPadding + 8.dp, bottom = bottomPadding)
     ) {
         SectionTitle("状态")
         PanelCard(hasBgImage) {
@@ -633,6 +800,7 @@ private fun HomeScreen(
 @Composable
 private fun DiagnosticsScreen(
     scroll: ScrollState,
+    topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     hasBgImage: Boolean
 ) {
@@ -679,7 +847,7 @@ private fun DiagnosticsScreen(
             .fillMaxSize()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = bottomPadding)
+            .padding(top = topPadding + 8.dp, bottom = bottomPadding)
     ) {
         SectionTitle("运行状态")
         PanelCard(hasBgImage) {
@@ -877,6 +1045,7 @@ private fun DiagnosticsScreen(
 @Composable
 private fun SettingsScreen(
     scroll: ScrollState,
+    topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     hasBgImage: Boolean
 ) {
@@ -885,6 +1054,9 @@ private fun SettingsScreen(
     val rev = ui.revision.value
     val theme = remember(rev) { ui.theme() }
     val blur = remember(rev) { ui.blur() }
+    val elasticity = remember(rev) { ui.glassElasticity() }
+    val glassCards = remember(rev) { ui.glassCards() }
+    val buttonGlow = remember(rev) { ui.buttonGlow() }
     val collapse = remember(rev) { ui.collapseTitle() }
     val hideBar = remember(rev) { ui.hideBar() }
     val hasImage by ui.hasBackgroundImage
@@ -895,7 +1067,7 @@ private fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = bottomPadding)
+            .padding(top = topPadding + 8.dp, bottom = bottomPadding)
     ) {
         SectionTitle("外观")
         PanelCard(hasBgImage) {
@@ -904,6 +1076,20 @@ private fun SettingsScreen(
                 summary = "默认关闭（纯 Miuix 零额外开销）。开启后启用 AFK-surf/Comma 顶栏与底栏实时采样玻璃，切换将重建界面。",
                 checked = ui.liquidGlassEnabled,
                 onChange = { ui.setLiquidGlass(it) }
+            )
+            RowDivider()
+            SwitchRow(
+                title = "卡片液态玻璃材质",
+                summary = "开启后卡片切换为通透玻璃质感（无黑框/无双阴影），关闭则使用纯色原生 Miuix 卡片。",
+                checked = glassCards,
+                onChange = { ui.setGlassCards(it) }
+            )
+            RowDivider()
+            SwitchRow(
+                title = "按钮泛光效果",
+                summary = "为操作胶囊按钮增加柔和主题色外泛光，不影响开关圆钮。",
+                checked = buttonGlow,
+                onChange = { ui.setButtonGlow(it) }
             )
             RowDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -920,6 +1106,31 @@ private fun SettingsScreen(
                 Slider(
                     value = blur,
                     onValueChange = { ui.setBlur(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    valueRange = 0f..1f
+                )
+            }
+            RowDivider()
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("底栏透镜弹性", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text(
+                        "${(elasticity * 100).roundToInt()}%",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip("柔和", elasticity < 0.30f) { ui.setGlassElasticity(0.15f) }
+                    ChoiceChip("标准", elasticity in 0.30f..0.70f) { ui.setGlassElasticity(0.50f) }
+                    ChoiceChip("Q弹", elasticity > 0.70f) { ui.setGlassElasticity(0.90f) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Slider(
+                    value = elasticity,
+                    onValueChange = { ui.setGlassElasticity(it) },
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..1f
                 )
@@ -987,6 +1198,7 @@ private fun SettingsScreen(
 @Composable
 private fun AboutScreen(
     scroll: ScrollState,
+    topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     hasBgImage: Boolean,
     isGlassMode: Boolean
@@ -997,7 +1209,7 @@ private fun AboutScreen(
             .fillMaxSize()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = bottomPadding)
+            .padding(top = topPadding + 8.dp, bottom = bottomPadding)
     ) {
         SectionTitle("信息")
         PanelCard(hasBgImage) {
@@ -1052,9 +1264,26 @@ private fun PanelCard(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val bg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (hasBgImage) 0.82f else 1f)
+    val ui = LocalPanelController.current
+    val rev = ui.revision.value
+    val useGlassCard = remember(rev) { ui.glassCards() }
+    val alpha = when {
+        useGlassCard && hasBgImage -> 0.58f
+        useGlassCard -> 0.72f
+        hasBgImage -> 0.82f
+        else -> 1f
+    }
+    val bg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
+    val mod = if (useGlassCard) {
+        val rim = Color.White.copy(alpha = if (ui.theme() == ColorSchemeMode.Dark) 0.16f else 0.70f)
+        Modifier
+            .fillMaxWidth()
+            .border(0.75.dp, rim, RoundedCornerShape(22.dp))
+    } else {
+        Modifier.fillMaxWidth()
+    }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = mod,
         cornerRadius = 22.dp,
         colors = CardDefaults.defaultColors(color = bg),
         insideMargin = contentPadding,
@@ -1173,19 +1402,35 @@ private fun ChoiceChip(text: String, isSelected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ActionButton(text: String, subtle: Boolean = false, onClick: () -> Unit) {
+    val ui = LocalPanelController.current
+    val rev = ui.revision.value
+    val glow = remember(rev) { ui.buttonGlow() } && !subtle
     val bg = if (subtle) {
         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     } else {
         MiuixTheme.colorScheme.primary
     }
     val fg = if (subtle) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onPrimary
-    Box(
-        modifier = Modifier
+    val mod = if (glow) {
+        val glowColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f)
+        Modifier
+            .height(36.dp)
+            .shadow(elevation = 10.dp, shape = RoundedCornerShape(50), ambientColor = glowColor, spotColor = glowColor)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(0.75.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp)
+    } else {
+        Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp)
+    }
+    Box(
+        modifier = mod,
         contentAlignment = Alignment.Center
     ) {
         Text(

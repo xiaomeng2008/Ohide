@@ -11,7 +11,10 @@ object UiPrefs {
     const val KEY_BLUR = "ui_blur"                     // 0..1, default 0.5 -> 20dp
     const val KEY_COLLAPSE_TITLE = "ui_collapse_title"
     const val KEY_HIDE_BAR = "ui_hide_bar"
-    const val KEY_LIQUID_GLASS = "ui_liquid_glass"     // AFK-surf/Comma liquid glass toggle (default off)
+    const val KEY_LIQUID_GLASS = "ui_liquid_glass"         // AFK-surf/Comma liquid glass toggle (default off)
+    const val KEY_GLASS_ELASTICITY = "ui_glass_elasticity" // 0..1 spring elasticity for tab lens (default 0.5)
+    const val KEY_GLASS_CARDS = "ui_glass_cards"           // translucent specular glass card material (default off)
+    const val KEY_BUTTON_GLOW = "ui_button_glow"           // subtle primary bloom on action buttons (default off)
 
     const val BG_FILE = "panel_bg.jpg"
 
@@ -57,4 +60,17 @@ object UiPrefs {
     /** Default OFF: pure Miuix mode with zero glass overhead. */
     fun liquidGlass(ctx: Context) = prefs(ctx).getBoolean(KEY_LIQUID_GLASS, false)
     fun setLiquidGlass(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_LIQUID_GLASS, value).apply()
+
+    /** Spring elasticity 0..1 for the bottom-bar lens (0 = soft, 0.5 = standard, 1 = bouncy). */
+    fun glassElasticity(ctx: Context): Float = prefs(ctx).getFloat(KEY_GLASS_ELASTICITY, 0.5f).coerceIn(0f, 1f)
+    fun setGlassElasticity(ctx: Context, value: Float) =
+        prefs(ctx).edit().putFloat(KEY_GLASS_ELASTICITY, value.coerceIn(0f, 1f)).apply()
+
+    /** Translucent glass-styled cards when enabled (default OFF for solid Miuix cards). */
+    fun glassCards(ctx: Context) = prefs(ctx).getBoolean(KEY_GLASS_CARDS, false)
+    fun setGlassCards(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_GLASS_CARDS, value).apply()
+
+    /** Soft bloom / glow around capsule action buttons. */
+    fun buttonGlow(ctx: Context) = prefs(ctx).getBoolean(KEY_BUTTON_GLOW, false)
+    fun setButtonGlow(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_BUTTON_GLOW, value).apply()
 }

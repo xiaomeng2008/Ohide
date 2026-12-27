@@ -83,9 +83,18 @@ class GlassTabBar(
     private val markBox = RectF()
     private val markList = ArrayList<GlassMark>(1)
 
+    private val maxOverhangPx: Float get() = 8f * density
+
     private val lens = TabBarLens(context) { canvas -> drawUnderLens(canvas) }.apply {
         visibility = GONE
+        setMaxOverhang(maxOverhangPx)
+        setElasticity(UiPrefs.glassElasticity(context))
         onChanged = { followLens() }
+    }
+
+    /** Updates the bottom-bar lens spring elasticity live (0 = soft, 0.5 = standard, 1 = bouncy). */
+    fun setElasticity(value: Float) {
+        lens.setElasticity(value)
     }
 
     init {
@@ -163,6 +172,7 @@ class GlassTabBar(
         )
         lens.bar.set(0f, 0f, width.toFloat(), height.toFloat())
         lens.setSizes(restW, restH, liftedW, liftedH)
+        lens.setMaxOverhang(maxOverhangPx)
         lastSyncedSelection = selectedIndex.value
         updateMarks(show = !lens.isUp)
     }
@@ -226,7 +236,12 @@ class GlassTabBar(
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
 
-    private fun clampToBar(x: Float) = x.coerceIn(0f, width.toFloat())
+    private fun clampToBar(x: Float): Float {
+        val half = restW / 2f
+        val minC = half - maxOverhangPx
+        val maxC = width - half + maxOverhangPx
+        return if (minC <= maxC) x.coerceIn(minC, maxC) else width / 2f
+    }
 
     private fun nearestTab(x: Float) = (x / itemWidthPx).toInt().coerceIn(0, items.lastIndex)
 
@@ -317,16 +332,8 @@ class GlassTabBar(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(26.dp),
                 tint = tint
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                label,
-                fontSize = 11.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = tint,
-                maxLines = 1
             )
         }
     }
