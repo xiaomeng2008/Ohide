@@ -101,12 +101,13 @@ class GlassTabBar(
         lens.setElasticity(value)
     }
 
+    private var iconsView: ComposeView? = null
+
     init {
         clipChildren = false
         clipToPadding = false
         setWillNotDraw(false)
-        addView(lens, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(ComposeView(context).apply {
+        val icons = ComposeView(context).apply {
             setContent {
                 MiuixTheme(controller = controller) {
                     val cur = selectedIndex.value
@@ -133,7 +134,12 @@ class GlassTabBar(
                     }
                 }
             }
-        })
+        }
+        iconsView = icons
+        // Icons go BELOW the lens so the lifted GlassLens AGSL shader renders over them
+        // and optically refracts/disperses both the backdrop AND the crisp icons.
+        addView(icons, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(lens, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         doOnLayout { frost() }
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> frost() }
     }
@@ -229,6 +235,11 @@ class GlassTabBar(
         host.drawContent(canvas)
         host.drawFloating(KEY, canvas)
         canvas.restore()
+        iconsView?.let { v ->
+            if (v.width > 0 && v.height > 0) {
+                v.draw(canvas)
+            }
+        }
     }
 
     override fun draw(canvas: Canvas) {
