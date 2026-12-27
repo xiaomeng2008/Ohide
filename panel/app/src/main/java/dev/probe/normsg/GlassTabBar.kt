@@ -108,13 +108,21 @@ class GlassTabBar(
         val dx = (left - host.left).toFloat()
         val dy = (top - host.top).toFloat()
         val capsule = Rect(dx.roundToInt(), dy.roundToInt(), (dx + width).roundToInt(), (dy + height).roundToInt())
-        host.setFloatingGroup(KEY, listOf(GlassShape(capsule, height / 2f)), 0f)
+        val radius = minOf(width, height) / 2f
+        host.setFloatingGroup(KEY, listOf(GlassShape(capsule, radius)), 0f)
         host.setGroupPress(KEY, 3f.px.toInt(), 8f.px.toInt(), 0f, if (isNight()) 0.07f else 0.75f)
         lens.bar.set(0f, 0f, width.toFloat(), height.toFloat())
         lens.setSizes(restW, restH, liftedW, liftedH)
         updateMarks(show = !lens.isUp)
-        host.invalidate()
-        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = (itemWidth * items.size).roundToInt()
+        val h = barHeight.roundToInt()
+        super.onMeasure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+        )
     }
 
     /**

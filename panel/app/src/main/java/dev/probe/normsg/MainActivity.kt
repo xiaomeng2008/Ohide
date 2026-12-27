@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
-import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -12,31 +11,44 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.registerForActivityResult
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.pm.PackageInfoCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import surf.comma.android.ui.widget.BackdropBlurLayout
 import surf.comma.android.ui.widget.LiquidGlass
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -49,7 +61,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var host: BackdropBlurLayout
     private lateinit var background: BackgroundView
     private lateinit var controller: PanelController
-    private lateinit var bar: GlassTabBar
     private var lastNightMode = -1
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -124,37 +135,16 @@ class MainActivity : ComponentActivity() {
             if (patches.sync()) host.invalidate()
             true
         }
-        bar = GlassTabBar(this, host, theme, tab, TAB_ITEMS) { tab.value = it }
-        controller.attachBar(bar)
-
         val root = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
             addView(host, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(page, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(bar, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply {
-                val side = (40 * resources.displayMetrics.density).toInt()
-                marginStart = side
-                marginEnd = side
-                bottomMargin = barBottomMargin(0)
-            })
-        }
-        // The bar floats above the gesture area; the page keeps room clear under it (its own bottom padding).
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-                it.bottomMargin = barBottomMargin(insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
-                bar.layoutParams = it
-            }
-            insets
         }
         setContentView(root)
         applySystemBars(themeMode)
         lastNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
     }
-
-    private fun barBottomMargin(inset: Int) = ((16 * resources.displayMetrics.density) + inset).toInt()
 
     /** Icon colours follow the theme in use, not the system's: Android 15+ only honours the insets controller. */
     private fun applySystemBars(mode: ColorSchemeMode) {
@@ -184,11 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        val TAB_ITEMS = listOf(
-            MiuixIcons.GridView to "首页",
-            MiuixIcons.Settings to "设置",
-            MiuixIcons.Info to "关于"
-        )
+        // Pure-icon 4-tab bar items are defined in TAB_ITEMS below.
     }
 }
 
@@ -208,13 +194,6 @@ class PanelController(
     /** Bumped whenever a preference changes, so the page re-reads it. */
     val revision = mutableStateOf(0)
     val hasBackgroundImage = mutableStateOf(false)
-    private var bar: GlassTabBar? = null
-
-    fun attachBar(bar: GlassTabBar) {
-        this.bar = bar
-    }
-
-    fun setBarHidden(hidden: Boolean) = bar?.setHidden(hidden)
 
     fun theme(): ColorSchemeMode = UiPrefs.theme(activity)
 
@@ -255,8 +234,73 @@ class PanelController(
     }
 }
 
-private val TAB_TITLES = listOf("Ohide", "设置", "关于")
-private val TAB_SUBS = listOf("风险拦截 · 应用隐藏", "外观 · 状态", "模块信息")
+private val OhideHomeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "OhideHome",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(3.5f, 10.5f)
+            lineTo(12f, 3.8f)
+            lineTo(20.5f, 10.5f)
+            moveTo(5.8f, 9.2f)
+            lineTo(5.8f, 19.5f)
+            curveTo(5.8f, 20.1f, 6.2f, 20.5f, 6.8f, 20.5f)
+            lineTo(17.2f, 20.5f)
+            curveTo(17.8f, 20.5f, 18.2f, 20.1f, 18.2f, 19.5f)
+            lineTo(18.2f, 9.2f)
+            moveTo(9.8f, 20.5f)
+            lineTo(9.8f, 14.5f)
+            lineTo(14.2f, 14.5f)
+            lineTo(14.2f, 20.5f)
+        }
+    }.build()
+}
+
+private val OhidePulseIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "OhidePulse",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(3f, 12.5f)
+            lineTo(7.2f, 12.5f)
+            lineTo(9.8f, 6.2f)
+            lineTo(13.6f, 18.2f)
+            lineTo(16.4f, 12.5f)
+            lineTo(21f, 12.5f)
+        }
+    }.build()
+}
+
+private val TAB_ITEMS by lazy {
+    listOf(
+        OhideHomeIcon to "首页",
+        OhidePulseIcon to "隐藏与状态",
+        MiuixIcons.Settings to "设置",
+        MiuixIcons.Info to "关于"
+    )
+}
+private val TAB_TITLES = listOf("Ohide", "隐藏与状态", "设置", "关于")
+private val TAB_SUBS = listOf("手机管家 · 家庭守护", "6 个系统组件 · 风险与黑名单", "外观", "模块信息")
 
 @Composable
 fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
@@ -265,7 +309,7 @@ fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
     val collapseTitle = remember(rev) { ui.collapseTitle() }
     val hideBar = remember(rev) { ui.hideBar() }
 
-    val scrolls = remember { List(3) { ScrollState(0) } }
+    val scrolls = remember { List(4) { ScrollState(0) } }
     val scroll = scrolls[tab]
     val appBarState = remember { TopAppBarState(-Float.MAX_VALUE, 0f, 0f) }
     val scrollBehavior = MiuixScrollBehavior(state = appBarState)
@@ -275,21 +319,22 @@ fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
     SideEffect { ui.background.pageColor = surface.toArgb() }
 
     // Scrolling down sends the bar away; coming back up, or reaching the top, brings it back.
+    var barVisible by remember { mutableStateOf(true) }
     LaunchedEffect(scroll, hideBar) {
         if (!hideBar) {
-            ui.setBarHidden(false)
+            barVisible = true
             return@LaunchedEffect
         }
         var last = scroll.value
         snapshotFlow { scroll.value }.collect { value ->
-            if (value > last + 1) ui.setBarHidden(true)
-            else if (value < last - 1 || value <= 0) ui.setBarHidden(false)
+            if (value > last + 1) barVisible = false
+            else if (value < last - 1 || value <= 0) barVisible = true
             last = value
         }
     }
     LaunchedEffect(tab) {
         appBarState.heightOffset = 0f
-        ui.setBarHidden(false)
+        barVisible = true
     }
 
     Scaffold(
@@ -301,14 +346,90 @@ fun GuardApp(tab: Int, onSelect: (Int) -> Unit) {
                 subtitle = TAB_SUBS[tab],
                 scrollBehavior = if (collapseTitle) scrollBehavior else null
             )
+        },
+        bottomBar = {
+            AnimatedVisibility(
+                visible = !hideBar || barVisible,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                GlassBottomBar(tab = tab, onSelect = onSelect)
+            }
         }
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Box(Modifier.padding(top = padding.calculateTopPadding())) {
             Box(Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)) {
                 when (tab) {
                     0 -> HomeScreen(scroll)
-                    1 -> SettingsScreen(scroll)
+                    1 -> HideAndStatusScreen(scroll)
+                    2 -> SettingsScreen(scroll)
                     else -> AboutScreen(scroll)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassBottomBar(tab: Int, onSelect: (Int) -> Unit) {
+    val isDark = MiuixTheme.colorScheme.surface.red < 0.5f
+    val pillColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassPatch(
+            modifier = Modifier.fillMaxWidth().height(60.dp),
+            radius = (-1).dp
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+            ) {
+                val slotWidth = maxWidth / TAB_ITEMS.size
+                val pillOffset by animateDpAsState(
+                    targetValue = slotWidth * tab,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+                    label = "tabPillOffset"
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = pillOffset)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(pillColor)
+                )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    TAB_ITEMS.forEachIndexed { index, (icon, label) ->
+                        val tint by animateColorAsState(
+                            if (tab == index) MiuixTheme.colorScheme.onSurface
+                            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            label = "tabIconTint"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onSelect(index) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                modifier = Modifier.size(23.dp),
+                                tint = tint
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -331,30 +452,12 @@ private fun HomeScreen(scroll: ScrollState) {
     var pmInstall by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_INSTALL_RISK, true)) }
     var pmFamily by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true)) }
 
-    var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
-    var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
-    var tgtPm by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_PM, true)) }
-    var tgtFg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_FG, true)) }
-    var tgtSg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SG, true)) }
-    var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
-    var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
-    var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
-
-    var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
-    var captured by remember { mutableStateOf(CapturedRiskStore.getCaptured(ctx)) }
-    var newPkg by remember { mutableStateOf("") }
-
-    fun reloadLists() {
-        blacklist = CapturedRiskStore.getBlacklist(ctx)
-        captured = CapturedRiskStore.getCaptured(ctx)
-    }
-
     Column(
         Modifier
             .fillMaxSize()
             .pageScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 170.dp)
+            .padding(top = 8.dp, bottom = 140.dp)
     ) {
         SectionTitle("状态")
         GlassPanel {
@@ -419,6 +522,116 @@ private fun HomeScreen(scroll: ScrollState) {
                 checked = afb,
                 onChange = { afb = it; Settings.set(ctx, Settings.KEY_ANTI_FRAUD, it) }
             )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        HintText("开关改动后建议重启对应系统组件生效；微信隐藏请继续搭配原版 wxhelper_zygisk_hide。")
+    }
+}
+
+@Composable
+private fun HideAndStatusScreen(scroll: ScrollState) {
+    val ctx = localContext()
+    val prefs = remember { Settings.of(ctx) }
+
+    var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
+    var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
+    var tgtPm by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_PM, true)) }
+    var tgtFg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_FG, true)) }
+    var tgtSg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SG, true)) }
+    var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
+    var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
+    var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
+
+    var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
+    var captured by remember { mutableStateOf(CapturedRiskStore.getCaptured(ctx)) }
+    var newPkg by remember { mutableStateOf("") }
+
+    var status by remember { mutableStateOf<StatusProbe.Status?>(null) }
+    var loading by remember { mutableStateOf(false) }
+
+    fun reloadLists() {
+        blacklist = CapturedRiskStore.getBlacklist(ctx)
+        captured = CapturedRiskStore.getCaptured(ctx)
+    }
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        kotlin.concurrent.thread {
+            val s = StatusProbe.fetch()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                status = s
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .pageScroll(scroll)
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 140.dp)
+    ) {
+        SectionTitle("运行状态")
+        GlassPanel {
+            val s = status
+            var first = true
+            @Composable fun line() {
+                if (!first) RowDivider()
+                first = false
+            }
+            when {
+                s == null -> { line(); InfoRow("状态", if (loading) "读取中…" else "未读取") }
+                s.error != null -> { line(); InfoRow("读取失败", s.error) }
+                !s.rootOk -> {
+                    line(); InfoRow("root 权限", "未授权")
+                }
+                else -> {
+                    line(); StatusRow(
+                        "属性桥接模块",
+                        s.propsModuleVersion.isNotEmpty(),
+                        if (s.propsModuleVersion.isNotEmpty()) s.propsModuleVersion else "未安装"
+                    )
+                    line(); StatusRow("手机管家进程", s.pmRunning, if (s.pmRunning) "运行中" else "未运行")
+                    line(); StatusRow("家庭守护进程", s.familyGuardRunning, if (s.familyGuardRunning) "运行中" else "未运行")
+                    line(); StatusRow("管家 Hook 日志", s.pmHookReady, if (s.pmHookReady) "已就绪" else "未捕获")
+                    line(); StatusRow("家庭守护 Hook", s.fgHookReady, if (s.fgHookReady) "已就绪" else "未捕获")
+                    line(); InfoRow("AppRiskProvider 拦截", "${s.providerBlockedCount} 次")
+                    line(); InfoRow("pmfullscore / pmvirus", "${s.propFullScore.ifEmpty { "-" }} / ${s.propVirusSafe.ifEmpty { "-" }}")
+                    line(); InfoRow("pminstallrisk / pmfamilyguard", "${s.propInstallRisk.ifEmpty { "-" }} / ${s.propFamilyGuard.ifEmpty { "-" }}")
+                    line(); InfoRow("provider / antifraud", "${s.propProvider.ifEmpty { "-" }} / ${s.propAntiFraud.ifEmpty { "-" }}")
+                    if (s.upstreamWxhVersion.isNotEmpty()) {
+                        line(); StatusRow("原版 wxhelper_zygisk_hide", true, s.upstreamWxhVersion)
+                    }
+                }
+            }
+            RowDivider()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                GlassCapsuleButton(
+                    text = if (loading) "读取中…" else "刷新状态",
+                    onClick = { refresh() }
+                )
+            }
+        }
+
+        if (status?.rootOk == false && status?.error == null) {
+            Spacer(Modifier.height(12.dp))
+            GlassPanel(contentPadding = PaddingValues(16.dp)) {
+                Text("需要 root 权限", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "本面板通过 su 读取模块与属性状态。请打开 KernelSU → 超级用户 → Ohide → 允许，然后点「刷新状态」。",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
         }
 
         Spacer(Modifier.height(22.dp))
@@ -556,7 +769,7 @@ private fun HomeScreen(scroll: ScrollState) {
         }
 
         Spacer(Modifier.height(14.dp))
-        HintText("开关与黑名单改动后建议重启对应系统组件生效；微信隐藏请继续搭配原版 wxhelper_zygisk_hide。")
+        HintText("属性桥接模块只同步 debug.normsg.* 开关，不含原生 Hook 或 WebUI，可与原版 wxhelper_zygisk_hide 长期并存。")
     }
 }
 
@@ -572,29 +785,12 @@ private fun SettingsScreen(scroll: ScrollState) {
     val hasImage by ui.hasBackgroundImage
     var useImage by remember(rev) { mutableStateOf(UiPrefs.useBgImage(ctx)) }
 
-    var status by remember { mutableStateOf<StatusProbe.Status?>(null) }
-    var loading by remember { mutableStateOf(false) }
-
-    fun refresh() {
-        if (loading) return
-        loading = true
-        kotlin.concurrent.thread {
-            val s = StatusProbe.fetch()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                status = s
-                loading = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { refresh() }
-
     Column(
         Modifier
             .fillMaxSize()
             .pageScroll(scroll)
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 170.dp)
+            .padding(top = 8.dp, bottom = 140.dp)
     ) {
         SectionTitle("外观")
         GlassPanel {
@@ -660,68 +856,6 @@ private fun SettingsScreen(scroll: ScrollState) {
                 onChange = { ui.setHideBar(it) }
             )
         }
-
-        Spacer(Modifier.height(22.dp))
-        SectionTitle("运行状态")
-        GlassPanel {
-            val s = status
-            var first = true
-            @Composable fun line() {
-                if (!first) RowDivider()
-                first = false
-            }
-            when {
-                s == null -> { line(); InfoRow("状态", if (loading) "读取中…" else "未读取") }
-                s.error != null -> { line(); InfoRow("读取失败", s.error ?: "") }
-                !s.rootOk -> {
-                    line(); InfoRow("root 权限", "未授权")
-                }
-                else -> {
-                    line(); StatusRow(
-                        "属性桥接模块",
-                        s.propsModuleVersion.isNotEmpty(),
-                        if (s.propsModuleVersion.isNotEmpty()) s.propsModuleVersion else "未安装"
-                    )
-                    line(); StatusRow("手机管家进程", s.pmRunning, if (s.pmRunning) "运行中" else "未运行")
-                    line(); StatusRow("家庭守护进程", s.familyGuardRunning, if (s.familyGuardRunning) "运行中" else "未运行")
-                    line(); StatusRow("管家 Hook 日志", s.pmHookReady, if (s.pmHookReady) "已就绪" else "未捕获")
-                    line(); StatusRow("家庭守护 Hook", s.fgHookReady, if (s.fgHookReady) "已就绪" else "未捕获")
-                    line(); InfoRow("AppRiskProvider 拦截", "${s.providerBlockedCount} 次")
-                    line(); InfoRow("pmfullscore / pmvirus", "${s.propFullScore.ifEmpty { "-" }} / ${s.propVirusSafe.ifEmpty { "-" }}")
-                    line(); InfoRow("pminstallrisk / pmfamilyguard", "${s.propInstallRisk.ifEmpty { "-" }} / ${s.propFamilyGuard.ifEmpty { "-" }}")
-                    line(); InfoRow("provider / antifraud", "${s.propProvider.ifEmpty { "-" }} / ${s.propAntiFraud.ifEmpty { "-" }}")
-                    if (s.upstreamWxhVersion.isNotEmpty()) {
-                        line(); StatusRow("原版 wxhelper_zygisk_hide", true, s.upstreamWxhVersion)
-                    }
-                }
-            }
-            RowDivider()
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                GlassCapsuleButton(
-                    text = if (loading) "读取中…" else "刷新状态",
-                    onClick = { refresh() }
-                )
-            }
-        }
-
-        if (status?.rootOk == false && status?.error == null) {
-            Spacer(Modifier.height(12.dp))
-            GlassPanel(contentPadding = PaddingValues(16.dp)) {
-                Text("需要 root 权限", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "本面板通过 su 读取模块与属性状态。请打开 KernelSU → 超级用户 → Ohide → 允许，然后点「刷新状态」。",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        HintText("属性桥接模块只同步 debug.normsg.* 开关，不含原生 Hook 或 WebUI，可与原版 wxhelper_zygisk_hide 长期并存。")
     }
 }
 

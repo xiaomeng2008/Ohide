@@ -148,16 +148,16 @@ fun GlassCapsuleButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 40.dp
+    height: Dp = 34.dp
 ) {
     GlassPatch(modifier.height(height), radius = (-1).dp, onClick = onClick) {
         Box(
-            modifier = Modifier.height(height).padding(horizontal = 22.dp),
+            modifier = Modifier.height(height).padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1
             )
