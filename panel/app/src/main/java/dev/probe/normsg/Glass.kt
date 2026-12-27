@@ -36,7 +36,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Keeps every Compose-side piece of glass registered with the Comma layout that draws it. */
 class GlassPatches(private val host: BackdropBlurLayout) {
-    private class Anchor(val key: String, val radiusPx: Float, val onClick: (() -> Unit)?)
+    private class Anchor(
+        val key: String,
+        val radiusPx: Float,
+        val onClick: (() -> Unit)?,
+        var lastRect: Rect? = null,
+        var lastRadius: Float = -1f
+    )
 
     private val anchors = LinkedHashMap<View, Anchor>()
     private val origin = IntArray(2)
@@ -58,23 +64,37 @@ class GlassPatches(private val host: BackdropBlurLayout) {
     fun unregister(view: View) {
         val anchor = anchors.remove(view) ?: return
         host.setFloatingPatch(anchor.key, null, 0f)
+        host.invalidate()
     }
 
-    /** Called before each frame: a piece scrolls, and its glass follows. */
-    fun sync() {
-        if (anchors.isEmpty()) return
+    /** Called before each frame: returns true only when a glass patch actually moved or resized. */
+    fun sync(): Boolean {
+        if (anchors.isEmpty()) return false
+        var changed = false
         host.getLocationOnScreen(origin)
         for ((view, anchor) in anchors) {
             if (view.width == 0 || view.height == 0 || view.visibility != View.VISIBLE) {
-                host.setFloatingPatch(anchor.key, null, 0f)
+                if (anchor.lastRect != null) {
+                    anchor.lastRect = null
+                    anchor.lastRadius = -1f
+                    host.setFloatingPatch(anchor.key, null, 0f)
+                    changed = true
+                }
                 continue
             }
             view.getLocationOnScreen(at)
             val left = at[0] - origin[0]
             val top = at[1] - origin[1]
+            val rect = Rect(left, top, left + view.width, top + view.height)
             val radius = if (anchor.radiusPx < 0f) minOf(view.width, view.height) / 2f else anchor.radiusPx
-            host.setFloatingPatch(anchor.key, Rect(left, top, left + view.width, top + view.height), radius)
+            if (anchor.lastRect != rect || anchor.lastRadius != radius) {
+                anchor.lastRect = rect
+                anchor.lastRadius = radius
+                host.setFloatingPatch(anchor.key, rect, radius)
+                changed = true
+            }
         }
+        return changed
     }
 }
 
@@ -131,12 +151,15 @@ fun GlassCapsuleButton(
     height: Dp = 40.dp
 ) {
     GlassPatch(modifier.height(height), radius = (-1).dp, onClick = onClick) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.height(height).padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 22.dp)
+                maxLines = 1
             )
         }
     }
@@ -146,13 +169,16 @@ fun GlassCapsuleButton(
 @Composable
 fun GlassChip(text: String, modifier: Modifier = Modifier) {
     GlassPatch(modifier, radius = (-1).dp) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                maxLines = 1
             )
         }
     }

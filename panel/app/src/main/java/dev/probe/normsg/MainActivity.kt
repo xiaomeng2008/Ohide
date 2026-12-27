@@ -119,9 +119,11 @@ class MainActivity : ComponentActivity() {
                 host.invalidate()
             }
         }
-        // Before each frame: every piece of glass takes its place on the page, and the host re-records its content
-        // (the page copy it samples is only replayed when the host itself is drawn).
-        page.viewTreeObserver.addOnPreDrawListener { patches.sync(); host.invalidate(); true }
+        // Before each frame: only redraw the host when a glass patch actually moved or resized.
+        page.viewTreeObserver.addOnPreDrawListener {
+            if (patches.sync()) host.invalidate()
+            true
+        }
         bar = GlassTabBar(this, host, theme, tab, TAB_ITEMS) { tab.value = it }
         controller.attachBar(bar)
 
@@ -850,13 +852,16 @@ private fun ScopeChip(text: String) {
 @Composable
 private fun ChoiceChip(text: String, isSelected: Boolean, onClick: () -> Unit) {
     GlassPatch(radius = (-1).dp, onClick = onClick) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                maxLines = 1
             )
         }
     }

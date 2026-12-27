@@ -113,6 +113,8 @@ class GlassTabBar(
         lens.bar.set(0f, 0f, width.toFloat(), height.toFloat())
         lens.setSizes(restW, restH, liftedW, liftedH)
         updateMarks(show = !lens.isUp)
+        host.invalidate()
+        invalidate()
     }
 
     /**
