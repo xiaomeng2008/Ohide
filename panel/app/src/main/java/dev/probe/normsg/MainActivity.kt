@@ -44,6 +44,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -172,6 +174,7 @@ class MainActivity : ComponentActivity() {
                             isGlassMode = isGlassMode,
                             barHidden = barHiddenState.value,
                             tabItems = TAB_ITEMS,
+                            tabFilledItems = TAB_FILLED_ITEMS,
                             onSelect = { tab.value = it }
                         )
                     }
@@ -196,7 +199,7 @@ class MainActivity : ComponentActivity() {
                 page,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
-            val bar = GlassTabBar(this, commaHost, theme, tab, TAB_ITEMS) { tab.value = it }
+            val bar = GlassTabBar(this, commaHost, theme, tab, TAB_ITEMS, TAB_FILLED_ITEMS) { tab.value = it }
             glassBar = bar
             controller.attachBar(bar)
 
@@ -346,12 +349,81 @@ class MainActivity : ComponentActivity() {
             }.build()
         }
 
+        private val HomeHouseFilledIcon: ImageVector by lazy {
+            ImageVector.Builder(
+                name = "HomeHouseFilled",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f
+            ).apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.2f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(3.5f, 10.6f)
+                    lineTo(12f, 3.6f)
+                    lineTo(20.5f, 10.6f)
+                    lineTo(18.4f, 10.6f)
+                    lineTo(18.4f, 19.2f)
+                    quadTo(18.4f, 20.4f, 17.2f, 20.4f)
+                    lineTo(14.0f, 20.4f)
+                    lineTo(14.0f, 15.0f)
+                    quadTo(14.0f, 14.2f, 13.2f, 14.2f)
+                    lineTo(10.8f, 14.2f)
+                    quadTo(10.0f, 14.2f, 10.0f, 15.0f)
+                    lineTo(10.0f, 20.4f)
+                    lineTo(6.8f, 20.4f)
+                    quadTo(5.6f, 20.4f, 5.6f, 19.2f)
+                    lineTo(5.6f, 10.6f)
+                    close()
+                }
+            }.build()
+        }
+
+        private val DiagnosticsFilledIcon: ImageVector by lazy {
+            ImageVector.Builder(
+                name = "DiagnosticsPulseFilled",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f
+            ).apply {
+                path(
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 2.8f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(3f, 12f)
+                    lineTo(7f, 12f)
+                    lineTo(9.8f, 5.5f)
+                    lineTo(13.6f, 18.5f)
+                    lineTo(16.6f, 10.5f)
+                    lineTo(18.2f, 12f)
+                    lineTo(21f, 12f)
+                }
+            }.build()
+        }
+
         val TAB_ITEMS: List<Pair<ImageVector, String>> by lazy {
             listOf(
                 HomeHouseIcon to "首页",
                 DiagnosticsIcon to "诊断",
                 MiuixIcons.Settings to "设置",
                 MiuixIcons.Info to "关于"
+            )
+        }
+
+        val TAB_FILLED_ITEMS: List<ImageVector> by lazy {
+            listOf(
+                HomeHouseFilledIcon,
+                DiagnosticsFilledIcon,
+                MiuixIcons.Settings,
+                MiuixIcons.Info
             )
         }
     }
@@ -508,6 +580,7 @@ fun GuardApp(
     isGlassMode: Boolean,
     barHidden: Boolean,
     tabItems: List<Pair<ImageVector, String>>,
+    tabFilledItems: List<ImageVector>,
     onSelect: (Int) -> Unit
 ) {
     val ui = LocalPanelController.current
@@ -559,22 +632,28 @@ fun GuardApp(
             containerColor = Color.Transparent,
             topBar = {
                 val base = topBarBlur.coerceIn(0f, 1f)
-                val peak = ((if (hasBgImage) 0.56f else 0.72f) + (if (hasBgImage) 0.40f else 0.28f) * base).coerceIn(0f, 1f)
-                val mid = ((if (hasBgImage) 0.34f else 0.48f) + (if (hasBgImage) 0.38f else 0.32f) * base).coerceIn(0f, 1f)
-                val low = ((if (hasBgImage) 0.12f else 0.18f) + (if (hasBgImage) 0.22f else 0.22f) * base).coerceIn(0f, 1f)
-                val effectiveAlpha = (veilAlpha * (0.25f + 0.75f * base)).coerceIn(0f, 1f)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to surface.copy(alpha = peak * effectiveAlpha),
-                                0.46f to surface.copy(alpha = mid * effectiveAlpha),
-                                0.78f to surface.copy(alpha = low * effectiveAlpha),
-                                1.0f to Color.Transparent
+                // Always keep a readable top-strong frosted gradient when scrolled so title/subtitle
+                // NEVER collides with scrolling card text underneath (v1.3.3 collision fix).
+                val peak = ((if (hasBgImage) 0.78f else 0.90f) + (if (hasBgImage) 0.22f else 0.10f) * base).coerceIn(0f, 1f)
+                val mid = ((if (hasBgImage) 0.56f else 0.70f) + (if (hasBgImage) 0.26f else 0.22f) * base).coerceIn(0f, 1f)
+                val low = ((if (hasBgImage) 0.20f else 0.28f) + (if (hasBgImage) 0.22f else 0.18f) * base).coerceIn(0f, 1f)
+                val effectiveAlpha = (veilAlpha * (0.35f + 0.65f * base)).coerceIn(0f, 1f)
+                val blurDp = (base * 18f * veilAlpha).dp
+                Box(Modifier.fillMaxWidth()) {
+                    // Blurred wallpaper/backdrop scrim under the top bar (pure frosted gradient, zero seam)
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .then(if (blurDp > 0.5.dp) Modifier.blur(blurDp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to surface.copy(alpha = peak * effectiveAlpha),
+                                    0.55f to surface.copy(alpha = mid * effectiveAlpha),
+                                    0.85f to surface.copy(alpha = low * effectiveAlpha),
+                                    1.0f to Color.Transparent
+                                )
                             )
-                        )
-                ) {
+                    )
                     TopAppBar(
                         color = Color.Transparent,
                         title = TAB_TITLES[tab],
@@ -627,6 +706,7 @@ fun GuardApp(
             ) {
                 MiuixBottomBar(
                     items = tabItems,
+                    filledItems = tabFilledItems,
                     selectedIndex = tab,
                     hasBgImage = hasBgImage,
                     elasticity = elasticity,
@@ -640,6 +720,7 @@ fun GuardApp(
 @Composable
 private fun MiuixBottomBar(
     items: List<Pair<ImageVector, String>>,
+    filledItems: List<ImageVector>,
     selectedIndex: Int,
     hasBgImage: Boolean,
     elasticity: Float,
@@ -736,7 +817,7 @@ private fun MiuixBottomBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = icon,
+                        imageVector = if (isSelected) filledItems.getOrElse(index) { icon } else icon,
                         contentDescription = label,
                         modifier = Modifier
                             .size(26.dp)
@@ -1399,7 +1480,7 @@ private fun PanelCard(
     val blurStrength = remember(rev) { ui.blur() }
     val scrollOffset = LocalScrollOffset.current
     val realCommaGlass = useGlassCard && ui.liquidGlassEnabled
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(24.dp)
 
     if (realCommaGlass) {
         val tintColor = MiuixTheme.colorScheme.surfaceContainer
@@ -1408,6 +1489,12 @@ private fun PanelCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(
+                    elevation = 4.dp,
+                    shape = cardShape,
+                    ambientColor = Color.Black.copy(alpha = 0.05f),
+                    spotColor = Color.Black.copy(alpha = 0.065f)
+                )
                 .clip(cardShape)
         ) {
             AndroidView(
@@ -1415,7 +1502,7 @@ private fun PanelCard(
                 update = { view ->
                     view.bind(
                         source = ui.background,
-                        cornerRadiusDp = 22f,
+                        cornerRadiusDp = 24f,
                         tint = tintColor,
                         blur = blurStrength,
                         scrollOffset = scrollOffset
@@ -1432,15 +1519,15 @@ private fun PanelCard(
         }
     } else {
         val alpha = when {
-            useGlassCard && hasBgImage -> 0.62f
-            useGlassCard -> 0.78f
-            hasBgImage -> 0.82f
+            useGlassCard && hasBgImage -> 0.72f
+            useGlassCard -> 0.86f
+            hasBgImage -> 0.88f
             else -> 1f
         }
         val bg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
         Card(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 22.dp,
+            cornerRadius = 24.dp,
             colors = CardDefaults.defaultColors(color = bg),
             insideMargin = contentPadding,
             content = content
@@ -1568,36 +1655,19 @@ private fun GlowSlider(
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (glowEnabled && frac > 0.01f) {
-                    Modifier.drawBehind {
-                        val trackW = (size.width * frac).coerceAtLeast(size.height * 0.9f)
-                        val padX = 18.dp.toPx()
-                        val padY = 14.dp.toPx()
-                        val cx = trackW * 0.5f
-                        val cy = size.height * 0.5f
-                        val rx = trackW * 0.5f + padX
-                        val ry = size.height * 0.5f + padY
-                        drawOval(
-                            brush = Brush.radialGradient(
-                                0.0f to glowTint.copy(alpha = 0.24f),
-                                0.45f to glowTint.copy(alpha = 0.14f),
-                                0.80f to glowTint.copy(alpha = 0.05f),
-                                1.0f to Color.Transparent,
-                                center = Offset(cx, cy),
-                                radius = maxOf(rx, ry)
-                            ),
-                            topLeft = Offset(cx - rx, cy - ry),
-                            size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
-                        )
-                    }
-                } else {
-                    Modifier
-                }
-            )
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart
     ) {
+        if (glowEnabled && frac > 0.01f) {
+            // True unbounded Gaussian blur on the exact active capsule shape (ZERO hard-edged oval!)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(frac)
+                    .height(16.dp)
+                    .blur(14.dp, BlurredEdgeTreatment.Unbounded)
+                    .background(glowTint.copy(alpha = 0.42f), RoundedCornerShape(50))
+            )
+        }
         Slider(
             value = value,
             onValueChange = onValueChange,
@@ -1620,31 +1690,17 @@ private fun ActionButton(text: String, subtle: Boolean = false, onClick: () -> U
     val fg = if (subtle) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onPrimary
     val glowTint = MiuixTheme.colorScheme.primary
 
-    Box(
-        modifier = if (glow) {
-            Modifier.drawBehind {
-                // Soft ambient colored light cast OUTSIDE and UNDER the button onto the card surface
-                val rx = size.width * 0.78f
-                val ry = size.height * 0.95f
-                val cx = size.width / 2f
-                val cy = size.height * 0.62f
-                drawOval(
-                    brush = Brush.radialGradient(
-                        0.0f to glowTint.copy(alpha = 0.42f),
-                        0.55f to glowTint.copy(alpha = 0.18f),
-                        1.0f to Color.Transparent,
-                        center = Offset(cx, cy),
-                        radius = maxOf(rx, ry)
-                    ),
-                    topLeft = Offset(cx - rx, cy - ry),
-                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
-                )
-            }
-        } else {
-            Modifier
-        },
-        contentAlignment = Alignment.Center
-    ) {
+    Box(contentAlignment = Alignment.Center) {
+        if (glow) {
+            // True unbounded Gaussian bloom matching the pill button silhouette
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(y = 2.dp)
+                    .blur(14.dp, BlurredEdgeTreatment.Unbounded)
+                    .background(glowTint.copy(alpha = 0.48f), RoundedCornerShape(50))
+            )
+        }
         Box(
             modifier = Modifier
                 .height(36.dp)

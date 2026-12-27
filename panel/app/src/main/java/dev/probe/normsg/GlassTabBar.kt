@@ -3,10 +3,12 @@ package dev.probe.normsg
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -68,6 +70,7 @@ class GlassTabBar(
     controller: ThemeController,
     private val selectedIndex: State<Int>,
     private val items: List<Pair<ImageVector, String>>,
+    private val filledItems: List<ImageVector> = items.map { it.first },
     private val onSelect: (Int) -> Unit
 ) : FrameLayout(context) {
     private val density get() = resources.displayMetrics.density
@@ -89,6 +92,10 @@ class GlassTabBar(
     private var lastSyncedSelection = -1
     private val markBox = RectF()
     private val markList = ArrayList<GlassMark>(1)
+    private val capsulePath = Path()
+    private val capsuleRect = RectF()
+    private val hideInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private var currentDamping = 0.72f
 
     private val maxOverhangPx: Float get() = 8f * density
     private val barScaleXSpring = SpringAnimation(this, DynamicAnimation.SCALE_X, 1f).apply {
@@ -113,6 +120,7 @@ class GlassTabBar(
     fun setElasticity(value: Float) {
         val e = value.coerceIn(0f, 1f)
         val damping = (0.96f - 0.52f * e).coerceIn(0.42f, 0.96f)
+        currentDamping = damping
         barScaleXSpring.spring.dampingRatio = damping
         barScaleYSpring.spring.dampingRatio = damping
         barShiftXSpring.spring.dampingRatio = damping
@@ -149,12 +157,14 @@ class GlassTabBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         items.forEachIndexed { index, (icon, label) ->
+                            val activeIcon = filledItems.getOrElse(index) { icon }
                             TabItem(
-                                icon = icon,
+                                icon = if (cur == index) activeIcon else icon,
                                 label = label,
                                 isSelected = cur == index,
                                 widthDp = itemWidthPx.toDp(),
                                 heightDp = barHeightPx.toDp(),
+                                damping = currentDamping,
                                 onClick = { selectTab(index, animateHop = true) }
                             )
                         }
@@ -193,13 +203,16 @@ class GlassTabBar(
         updateMarks(show = !lens.isUp)
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        capsuleRect.set(0f, 0f, w.toFloat(), h.toFloat())
+        val r = minOf(w, h) / 2f
+        capsulePath.reset()
+        capsulePath.addRoundRect(capsuleRect, r, r, Path.Direction.CW)
+    }
+
     private fun frost() {
         if (width == 0 || height == 0) return
-        if (hidden) {
-            host.setFloatingGroup(KEY, emptyList(), 0f)
-            host.setFloatingMarks(KEY, emptyList())
-            return
-        }
         val dx = (left - host.left).toFloat()
         val dy = (top - host.top).toFloat()
         val capsule = Rect(dx.roundToInt(), dy.roundToInt(), (dx + width).roundToInt(), (dy + height).roundToInt())
@@ -210,7 +223,7 @@ class GlassTabBar(
             (3f * density).toInt(),
             (7f * density).toInt(),
             0f,
-            if (isNight()) 0.14f else 0.78f
+            if (isNight()) 0.125f else 0.78f
         )
         lens.bar.set(0f, 0f, width.toFloat(), height.toFloat())
         lens.setSizes(restW, restH, liftedW, liftedH)
@@ -241,7 +254,7 @@ class GlassTabBar(
     }
 
     private fun updateMarks(show: Boolean) {
-        if (!show || width == 0 || height == 0 || hidden) {
+        if (!show || width == 0 || height == 0) {
             host.setFloatingMarks(KEY, emptyList())
             return
         }
@@ -271,13 +284,22 @@ class GlassTabBar(
 
     override fun draw(canvas: Canvas) {
         if (width > 0 && height > 0) {
+            if (capsulePath.isEmpty) {
+                capsuleRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                val r = minOf(width, height) / 2f
+                capsulePath.addRoundRect(capsuleRect, r, r, Path.Direction.CW)
+            }
+            // Strictly clip backdrop to the rounded capsule shape so zero rectangular ghost strip
+            // appears around the corners when overlapping scrolled card text.
             canvas.save()
-            canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.clipPath(capsulePath)
             canvas.translate((host.left - left).toFloat(), (host.top - top).toFloat())
             host.drawContent(canvas)
             host.drawFloating(KEY, canvas)
             canvas.restore()
         }
+        // Children (icons + lens) draw strictly in the same translated container coordinate space
+        // so glass capsule, active mark, icons, and lens ALWAYS move together in lockstep.
         super.draw(canvas)
     }
 
@@ -335,15 +357,22 @@ class GlassTabBar(
         if (hidden == value) return
         hidden = value
         val margin = (layoutParams as? MarginLayoutParams)?.bottomMargin ?: 0
-        animate()
-            .translationY(if (value) (height + margin).toFloat() else 0f)
-            .setDuration(220L)
-            .start()
+        val targetY = if (value) (height + margin + (24f * density)).toFloat() else 0f
+        val targetAlpha = if (value) 0f else 1f
         if (value) {
             pressing = false
             lens.dismiss()
+        } else {
+            // Keep capsule geometry valid BEFORE sliding back in so icons + capsule move as one unit
+            frost()
         }
-        frost()
+        animate().cancel()
+        animate()
+            .translationY(targetY)
+            .alpha(targetAlpha)
+            .setInterpolator(hideInterpolator)
+            .setDuration(240L)
+            .start()
     }
 
     override fun onDetachedFromWindow() {
@@ -360,6 +389,7 @@ class GlassTabBar(
         isSelected: Boolean,
         widthDp: Dp,
         heightDp: Dp,
+        damping: Float,
         onClick: () -> Unit
     ) {
         val tint by animateColorAsState(
@@ -368,7 +398,7 @@ class GlassTabBar(
         )
         val iconScale by animateFloatAsState(
             targetValue = if (isSelected) 1.14f else 1f,
-            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = damping, stiffness = Spring.StiffnessMediumLow),
             label = "glassTabScale"
         )
         Column(

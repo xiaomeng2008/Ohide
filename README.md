@@ -5,10 +5,18 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.3 (11) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.4 (12) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.3>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.4>
+
+## v1.3.4 界面与交互更新
+
+- **修复底栏隐藏/显示错位与矩形残影**：`GlassTabBar` 改用 `capsulePath` 严格圆角裁剪（消除圆角外矩形残影），隐藏/显示期间保持几何注册并对整个容器同步驱动 `translationY` + `alpha` 动画，胶囊、激活胶囊、图标与透镜锁步移动。
+- **实心激活图标与深色炭黑底栏**：双模式激活图标从细线切换为实心填充（浅色黑 / 深色白）；深色底栏采用 `0.125f` 哑光炭黑底色配更深内凹激活胶囊，保留 `BAR_PRESS_GROWTH = 0.0486f`、阻尼弹性解耦与 `8dp` 透镜限位。
+- **通透磨砂卡片（修复平灰问题）**：`GlassCardView` 改为直接双层采样背景图（`1.035x` 轻微缩放 + `16dp` 基准 `RenderEffect` 模糊，`frostMix = 0.78f`），浅色叠加暖白 `#FAFCF5` 通透层（杜绝 `v1.3.3` 黑底被抬成平灰的 bug），深色叠加炭黑哑光层，配上下高光与细边描边；卡片统一改为 `24dp` 圆角与微阴影。
+- **顶栏防撞字渐变模糊**：`GuardApp` 顶栏改为 `Modifier.blur(..., BlurredEdgeTreatment.Unbounded)` + 更高可读度的上强下弱渐变遮罩（默认 `topBarBlur = 0.65f`），保留 `顶栏模糊` 与 `玻璃模糊程度` 实时联动。
+- **无界高斯外泛光（Glow/Bloom）**：`GlowSlider` 与 `ActionButton` 移除被椭圆截断的 `drawOval` + `Brush.radialGradient`，改用同形状胶囊 + `Modifier.blur(14.dp, BlurredEdgeTreatment.Unbounded)`，无硬边椭圆贴片，保持开关实心白圆钮不变。
 
 ## v1.3.3 界面与交互更新
 
@@ -70,7 +78,7 @@ UI 开关（保存于 SharedPreferences）：
 
 ## 安装与测试
 
-1. 安装 `Ohide-v1.3.3.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
+1. 安装 `Ohide-v1.3.4.apk`（debug 测试签名包；若与现有正式签名冲突，请先卸载旧包或自行重签）
 2. 如需同步系统属性，安装/更新纯脚本模块 `normsg_guard_zygisk` 后重启设备
 3. LSPosed 启用 `dev.probe.normsg`，作用域按需勾选：
    - `com.coloros.phonemanager`

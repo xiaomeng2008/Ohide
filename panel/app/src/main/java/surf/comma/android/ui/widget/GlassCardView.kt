@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -15,44 +15,45 @@ import android.os.Build
 import android.view.View
 
 /**
- * Real AFK-surf/Comma liquid glass backdrop for cards (AGPL-3.0).
+ * Luminous frosted liquid glass backdrop for cards aligned to AFK-surf/Comma GlassOptics (AGPL-3.0).
  *
- * Uses [GlassLayers] + [GlassSheet] (shadow = false) with the CORRECT ordering:
- *   1. Record [sourceView] into [layers] FIRST so [layers.nodeWidth]/[layers.nodeHeight]
- *      and every cell coordinate are populated (fixes v1.3.2's 0x0 transparent card bug).
- *   2. Pass the populated [layers] to [GlassSheet.setLayers] and apply [GlassSheet.effect].
- *   3. Layer a subtle translucent milky frosted veil + crisp specular rim whose opacity
- *      tracks [blurStrength] (0..1) so cards are unmistakably frosted liquid glass and
- *      respond visibly to the "玻璃模糊程度" slider.
+ * Replaces v1.3.3's discarded tempAtlas / dark flat-grey tint bug with:
+ *   - Direct dual-layer sampling of [sourceView]: sharp subtle zoom (1.035x) + wide Gaussian blur
+ *     (baseline 16dp scaled by the user's "玻璃模糊程度" slider, frostMix = 0.78).
+ *   - Light mode: lifts black floor toward 0.52 with a warm-white (#FAFCF0) luminous frosted veil
+ *     (never muddy flat grey).
+ *   - Dark mode: deepens floor toward 0.125 with a matte charcoal frosted veil.
+ *   - Analytical top/bottom specular sheen + crisp hairline rim stroke.
  *
  * Updates strictly on layout, scroll-offset change, blur/theme change, or explicit
  * [invalidateBackdrop] — zero idle GPU loop.
  */
 class GlassCardView(context: Context) : View(context) {
     private val density get() = resources.displayMetrics.density
-    private val layers = GlassLayers(density)
-    private var sheet: GlassSheet? = null
-    private val glassNode = RenderNode("ohide-glass-card")
-    private val backdropNode = RenderNode("ohide-glass-card-bg")
+    private val sharpNode = RenderNode("ohide-glass-card-sharp")
+    private val blurNode = RenderNode("ohide-glass-card-blur")
     private val clipPath = Path()
     private val clipRect = RectF()
-    private val shapeBounds = Rect()
     private val myLoc = IntArray(2)
     private val srcLoc = IntArray(2)
+
     private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 0.85f * density
+        strokeWidth = 0.9f * density
     }
 
     private var sourceView: View? = null
-    private var cornerRadiusPx: Float = 22f * density
+    private var cornerRadiusPx: Float = 24f * density
     private var tintColor: Int = Color.TRANSPARENT
     private var blurStrength: Float = 0.5f
     private var lastScrollOffset: Int = Int.MIN_VALUE
     private var lastTint: Int = Color.TRANSPARENT
     private var lastBlur: Float = -1f
     private var lastNight: Boolean = isNight()
+    private var lastW: Int = -1
+    private var lastH: Int = -1
     private var dirty: Boolean = true
 
     init {
@@ -87,7 +88,7 @@ class GlassCardView(context: Context) : View(context) {
         lastScrollOffset = scrollOffset
         if (lastNight != night) {
             lastNight = night
-            sheet = null
+            dirty = true
         }
         if (changed) {
             dirty = true
@@ -105,16 +106,74 @@ class GlassCardView(context: Context) : View(context) {
         clipRect.set(0f, 0f, w.toFloat(), h.toFloat())
         clipPath.reset()
         clipPath.addRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+        updateGradients(w, h, isNight())
         dirty = true
     }
 
-    private fun ensureSheet(w: Int, h: Int): GlassSheet? {
-        if (Build.VERSION.SDK_INT < 33 || !LiquidGlass.enabled || w <= 0 || h <= 0) return null
-        val s = sheet ?: GlassSheet(context, shadow = false).also { sheet = it }
-        shapeBounds.set(0, 0, w, h)
-        s.setShapes(GlassShape(shapeBounds, cornerRadiusPx), null, 0, 0, 0f)
-        s.setTint(tintColor)
-        return s
+    private fun updateGradients(w: Int, h: Int, night: Boolean) {
+        if (w <= 0 || h <= 0) return
+        lastW = w
+        lastH = h
+        if (night) {
+            sheenPaint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    Color.argb(38, 255, 255, 255),
+                    Color.argb(10, 255, 255, 255),
+                    Color.argb(0, 255, 255, 255),
+                    Color.argb(16, 255, 255, 255)
+                ),
+                floatArrayOf(0f, 0.16f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            rimPaint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    Color.argb(72, 255, 255, 255),
+                    Color.argb(26, 255, 255, 255),
+                    Color.argb(46, 255, 255, 255)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            sheenPaint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    Color.argb(128, 255, 255, 255),
+                    Color.argb(42, 255, 255, 255),
+                    Color.argb(8, 255, 255, 255),
+                    Color.argb(48, 250, 252, 240)
+                ),
+                floatArrayOf(0f, 0.18f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            rimPaint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    Color.argb(230, 255, 255, 255),
+                    Color.argb(120, 255, 255, 255),
+                    Color.argb(180, 255, 255, 255)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
+    private fun recordSource(node: RenderNode, w: Int, h: Int, src: View, dx: Float, dy: Float, zoom: Float) {
+        node.setPosition(0, 0, w, h)
+        val rec = node.beginRecording()
+        try {
+            rec.save()
+            // Subtle optical magnification (1.035x) centered on the card
+            rec.scale(zoom, zoom, w * 0.5f, h * 0.5f)
+            rec.translate(dx, dy)
+            src.draw(rec)
+            rec.restore()
+        } finally {
+            node.endRecording()
+        }
     }
 
     override fun draw(canvas: Canvas) {
@@ -126,111 +185,76 @@ class GlassCardView(context: Context) : View(context) {
             super.draw(canvas)
             return
         }
+        if (lastW != w || lastH != h || lastNight != night || sheenPaint.shader == null) {
+            lastNight = night
+            updateGradients(w, h, night)
+        }
 
-        // Always keep visible milky frosted material even before shader first pass
-        val baseAlpha = (if (night) 0.46f else 0.58f) + blurStrength * 0.24f
-        val baseColor = if (night) Color.rgb(34, 38, 46) else Color.rgb(252, 253, 255)
-        veilPaint.color = Color.argb(
-            (baseAlpha.coerceIn(0.32f, 0.88f) * 255f).toInt(),
-            Color.red(baseColor),
-            Color.green(baseColor),
-            Color.blue(baseColor)
-        )
-        rimPaint.color = if (night) Color.argb(46, 255, 255, 255) else Color.argb(190, 255, 255, 255)
+        // Luminous frosted veil tuned to Comma GlassOptics:
+        //   Light mode: lifts black floor with warm-white #FAFCF0 veil (never muddy flat grey)
+        //   Dark mode:  sleek matte charcoal frosted tint
+        val frostMix = 0.78f
+        val veilAlpha = if (night) {
+            (0.46f + blurStrength * 0.22f).coerceIn(0.36f, 0.72f)
+        } else {
+            (0.52f + blurStrength * 0.24f).coerceIn(0.42f, 0.78f)
+        }
+        veilPaint.color = if (night) {
+            Color.argb((veilAlpha * 255f).toInt(), 26, 29, 36)
+        } else {
+            // Warm-white #FAFCF0 luminous glass veil
+            Color.argb((veilAlpha * 255f).toInt(), 250, 252, 245)
+        }
 
-        val s = ensureSheet(w, h)
-        if (src != null && s != null) {
-            if (dirty || !glassNode.hasDisplayList()) {
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        if (src != null && Build.VERSION.SDK_INT >= 31) {
+            if (dirty || !blurNode.hasDisplayList()) {
                 getLocationOnScreen(myLoc)
                 src.getLocationOnScreen(srcLoc)
                 val dx = (srcLoc[0] - myLoc[0]).toFloat()
                 val dy = (srcLoc[1] - myLoc[1]).toFloat()
 
-                // 1) Direct live-blurred backdrop driven by the user's "玻璃模糊程度" slider
-                val sigmaPx = (blurStrength * 36f * density).coerceAtLeast(0.5f)
-                backdropNode.setPosition(0, 0, w, h)
-                val bgRec = backdropNode.beginRecording()
-                try {
-                    bgRec.save()
-                    bgRec.translate(dx, dy)
-                    src.draw(bgRec)
-                    bgRec.restore()
-                } finally {
-                    backdropNode.endRecording()
-                }
-                backdropNode.setRenderEffect(
+                // 1) Crisp subtle-zoomed underlayer
+                recordSource(sharpNode, w, h, src, dx, dy, zoom = 1.035f)
+                // 2) Wide blurred backdrop (16dp baseline scaled by user's blur slider, max 36dp)
+                val sigmaPx = (blurStrength * 32f * density).coerceAtLeast(0.5f)
+                recordSource(blurNode, w, h, src, dx, dy, zoom = 1.035f)
+                blurNode.setRenderEffect(
                     if (blurStrength > 0.01f) {
                         RenderEffect.createBlurEffect(sigmaPx, sigmaPx, Shader.TileMode.CLAMP)
                     } else {
                         null
                     }
                 )
-
-                // 2) Record into GlassLayers FIRST so nodeWidth/nodeHeight & cell rects are valid!
-                val tempAtlas = RenderNode("ohide-glass-card-atlas")
-                tempAtlas.setPosition(0, 0, w, h)
-                val aRec = tempAtlas.beginRecording()
-                try {
-                    layers.record(aRec, w, h, reRecordHalf = true) { target ->
-                        target.save()
-                        target.translate(dx, dy)
-                        src.draw(target)
-                        target.restore()
-                    }
-                } finally {
-                    tempAtlas.endRecording()
-                }
-
-                // 3) NOW populate GlassSheet with the measured layers & build glassNode effect
-                s.setLayers(w, h, layers)
-                val nw = layers.nodeWidth.coerceAtLeast(w)
-                val nh = layers.nodeHeight.coerceAtLeast(h)
-                glassNode.setPosition(0, 0, nw, nh)
-                val rec = glassNode.beginRecording()
-                try {
-                    layers.record(rec, w, h, reRecordHalf = false) { target ->
-                        target.save()
-                        target.translate(dx, dy)
-                        src.draw(target)
-                        target.restore()
-                    }
-                } finally {
-                    glassNode.endRecording()
-                }
-                glassNode.setRenderEffect(s.effect())
-                tempAtlas.discardDisplayList()
                 dirty = false
             }
 
-            canvas.save()
-            canvas.clipPath(clipPath)
-            canvas.drawRenderNode(backdropNode)
-            canvas.drawRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, veilPaint)
-            canvas.drawRenderNode(glassNode)
-            val halfStroke = rimPaint.strokeWidth / 2f
-            canvas.drawRoundRect(
-                halfStroke, halfStroke, w - halfStroke, h - halfStroke,
-                cornerRadiusPx, cornerRadiusPx, rimPaint
-            )
-            canvas.restore()
-        } else {
-            canvas.save()
-            canvas.clipPath(clipPath)
-            canvas.drawRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, veilPaint)
-            val halfStroke = rimPaint.strokeWidth / 2f
-            canvas.drawRoundRect(
-                halfStroke, halfStroke, w - halfStroke, h - halfStroke,
-                cornerRadiusPx, cornerRadiusPx, rimPaint
-            )
-            canvas.restore()
+            // Sharp base + frostMix blurred overlay
+            sharpNode.alpha = 1f
+            canvas.drawRenderNode(sharpNode)
+            blurNode.alpha = if (blurStrength > 0.01f) frostMix else 0f
+            canvas.drawRenderNode(blurNode)
         }
+
+        // Luminous warm-white / charcoal frosted tone lift
+        canvas.drawRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, veilPaint)
+        // Analytical top/bottom specular highlight
+        canvas.drawRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, sheenPaint)
+        // Hairline specular rim
+        val halfStroke = rimPaint.strokeWidth / 2f
+        canvas.drawRoundRect(
+            halfStroke, halfStroke, w - halfStroke, h - halfStroke,
+            cornerRadiusPx, cornerRadiusPx, rimPaint
+        )
+        canvas.restore()
         super.draw(canvas)
     }
 
     override fun onDetachedFromWindow() {
-        glassNode.discardDisplayList()
-        backdropNode.discardDisplayList()
-        sheet = null
+        sharpNode.discardDisplayList()
+        blurNode.discardDisplayList()
         super.onDetachedFromWindow()
     }
 }
