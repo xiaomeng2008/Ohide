@@ -5,10 +5,10 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.12 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.13 (21) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.12>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.13>
 
 ## v1.3.12 闪退修复
 
@@ -138,3 +138,9 @@ Zygisk 属性桥接模块：把 `zygisk/module/` 下全部内容作为 zip 根�
 - 移除应用内「主题」手动切换项，完全跟随系统深浅色模式。
 - 强化玻璃卡片按压与拖拽弹性跟手微动（非消费 Initial 通道监听，不影响滚动与控件点击），松手由共享「玻璃弹性」弹簧柔和回弹。
 - 保持 R8 精简发布包（约 3.97 MB）。
+
+### v1.3.13 (21)
+- 设置 → 交互新增「卡片跟手微动」开关（默认开启），可随时切换卡片按住拖拽微动效果。
+- 卡片跟手位移由 X/Y 独立方框钳制改为 360° 径向 	anh 柔阻尼微位移（最大约 4dp），各个方向拖动均匀顺滑。
+- 移除按压瞬间的突兀放大效果，仅保留柔和微位移与按「玻璃弹性」阻尼曲线进行的跟手/回弹动画。
+- 保持 R8 精简发布包（4,165,659 B，约 3.97 MB）。

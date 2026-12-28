@@ -21,6 +21,7 @@ object UiPrefs {
     const val KEY_GLASS_ELASTICITY = "ui_glass_elasticity" // 0..1 spring elasticity for tab lens (default 0.5)
     const val KEY_GLASS_CARDS = "ui_glass_cards"           // translucent specular glass card material (default off)
     const val KEY_BUTTON_GLOW = "ui_button_glow"           // subtle primary bloom on action buttons (default off)
+    const val KEY_CARD_DRAG = "ui_card_drag"               // soft 360° glass card drag micro-motion (default on)
 
     const val BG_FILE = "panel_bg.jpg"
 
@@ -117,4 +118,8 @@ object UiPrefs {
     /** Soft bloom / glow around capsule action buttons. */
     fun buttonGlow(ctx: Context) = prefs(ctx).getBoolean(KEY_BUTTON_GLOW, false)
     fun setButtonGlow(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_BUTTON_GLOW, value).apply()
+
+    /** Soft 360° radial drag micro-motion on glass cards (default ON). */
+    fun cardDrag(ctx: Context) = prefs(ctx).getBoolean(KEY_CARD_DRAG, true)
+    fun setCardDrag(ctx: Context, value: Boolean) = prefs(ctx).edit().putBoolean(KEY_CARD_DRAG, value).apply()
 }

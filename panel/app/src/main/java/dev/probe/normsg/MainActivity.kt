@@ -628,6 +628,9 @@ class PanelController(
     fun buttonGlow(): Boolean = UiPrefs.buttonGlow(activity)
     fun setButtonGlow(value: Boolean) = change { UiPrefs.setButtonGlow(activity, value) }
 
+    fun cardDrag(): Boolean = UiPrefs.cardDrag(activity)
+    fun setCardDrag(value: Boolean) = change { UiPrefs.setCardDrag(activity, value) }
+
     fun collapseTitle(): Boolean = UiPrefs.collapseTitle(activity)
     fun setCollapseTitle(value: Boolean) = change { UiPrefs.setCollapseTitle(activity, value) }
     fun hideBar(): Boolean = UiPrefs.hideBar(activity)
@@ -1340,6 +1343,7 @@ private fun SettingsScreen(
     val elasticity = remember(rev) { ui.glassElasticity() }
     val glassCards = remember(rev) { ui.glassCards() }
     val buttonGlow = remember(rev) { ui.buttonGlow() }
+    val cardDrag = remember(rev) { ui.cardDrag() }
     val hideBar = remember(rev) { ui.hideBar() }
     val bgScale = remember(rev) { ui.bgScale() }
     val bgOffsetX = remember(rev) { ui.bgOffsetX() }
@@ -1546,6 +1550,13 @@ private fun SettingsScreen(
         SectionTitle("交互")
         PanelCard(hasBgImage) {
             SwitchRow(
+                title = "卡片跟手微动",
+                summary = "按住玻璃卡片时支持 360° 柔和微位移，无突兀放大效果，松手按「玻璃弹性」柔和回弹。",
+                checked = cardDrag,
+                onChange = { ui.setCardDrag(it) }
+            )
+            RowDivider()
+            SwitchRow(
                 title = "上滑收起底栏",
                 summary = "页面向上滚动时底栏跟着滑走，向下滚动或回到顶部再出现。",
                 checked = hideBar,
@@ -1633,32 +1644,24 @@ private fun PanelCard(
     val cardShape = RoundedCornerShape(24.dp)
 
     if (realCommaGlass) {
+        val density = LocalContext.current.resources.displayMetrics.density
+        val cardDragEnabled = remember(rev) { ui.cardDrag() }
         val elasticity = remember(rev) { ui.glassElasticity() }
         val (cardStiffness, cardDamping) = remember(elasticity) { UiPrefs.glassSpringParams(elasticity) }
-        var isPressed by remember { mutableStateOf(false) }
+        var isDragging by remember { mutableStateOf(false) }
         var dragXTarget by remember { mutableFloatStateOf(0f) }
         var dragYTarget by remember { mutableFloatStateOf(0f) }
+        val followStiffness = if (isDragging) cardStiffness * 0.45f else cardStiffness * 0.55f
+        val followDamping = if (isDragging) 0.88f else (cardDamping + 0.10f).coerceIn(0.56f, 0.96f)
         val shiftX by animateFloatAsState(
-            targetValue = dragXTarget,
-            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            targetValue = if (cardDragEnabled) dragXTarget else 0f,
+            animationSpec = spring(dampingRatio = followDamping, stiffness = followStiffness),
             label = "cardDragX"
         )
         val shiftY by animateFloatAsState(
-            targetValue = dragYTarget,
-            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            targetValue = if (cardDragEnabled) dragYTarget else 0f,
+            animationSpec = spring(dampingRatio = followDamping, stiffness = followStiffness),
             label = "cardDragY"
-        )
-        val targetScaleX = if (isPressed) (1.018f + (kotlin.math.abs(dragXTarget) / 18f) * 0.012f) else 1f
-        val targetScaleY = if (isPressed) (1.016f - (kotlin.math.abs(dragXTarget) / 18f) * 0.008f) else 1f
-        val scaleX by animateFloatAsState(
-            targetValue = targetScaleX,
-            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
-            label = "cardScaleX"
-        )
-        val scaleY by animateFloatAsState(
-            targetValue = targetScaleY,
-            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
-            label = "cardScaleY"
         )
         val tintColor = MiuixTheme.colorScheme.surfaceContainer
             .copy(alpha = if (hasBgImage) 0.42f else 0.56f)
@@ -1668,40 +1671,50 @@ private fun PanelCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                    // Non-consuming Initial-pass observer so verticalScroll, switches, sliders & buttons
-                    // keep 100% normal input while the glass card follows press/drag elastically.
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
-                        )
-                        isPressed = true
-                        val startPos = down.position
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(
+                .then(
+                    if (cardDragEnabled) {
+                        Modifier.pointerInput(density) {
+                            // Non-consuming Initial-pass observer: smooth 360° radial tanh rubber-band
+                            // micro-displacement (~4dp / ~12px max) with ZERO sudden scale jump.
+                            val maxOffsetPx = 4f * density
+                            val curveK = 120f * density
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
                                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                                 )
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) break
-                                val dx = change.position.x - startPos.x
-                                val dy = change.position.y - startPos.y
-                                dragXTarget = (dx * 0.09f).coerceIn(-18f, 18f)
-                                dragYTarget = (dy * 0.09f).coerceIn(-18f, 18f)
+                                isDragging = true
+                                val startPos = down.position
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(
+                                            pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                        )
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) break
+                                        val dx = change.position.x - startPos.x
+                                        val dy = change.position.y - startPos.y
+                                        val r = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                                        if (r > 0.5f) {
+                                            val softR = maxOffsetPx * kotlin.math.tanh((r / curveK).toDouble()).toFloat()
+                                            dragXTarget = (dx / r) * softR
+                                            dragYTarget = (dy / r) * softR
+                                        }
+                                    }
+                                } finally {
+                                    isDragging = false
+                                    dragXTarget = 0f
+                                    dragYTarget = 0f
+                                }
                             }
-                        } finally {
-                            isPressed = false
-                            dragXTarget = 0f
-                            dragYTarget = 0f
                         }
+                    } else {
+                        Modifier
                     }
-                }
+                )
                 .graphicsLayer {
                     translationX = shiftX
                     translationY = shiftY
-                    this.scaleX = scaleX
-                    this.scaleY = scaleY
                 }
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInWindow()
