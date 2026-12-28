@@ -358,6 +358,7 @@ class BackdropBlurLayout @JvmOverloads constructor(
         private val panelSplit = GlassPanelSplit()
         private var splitDirty = true
         private var patchAlpha = 1f
+        private var lastBlurScale = Float.NaN
         /** As glass: the blurred copies packed inside the node, and the selections that lie in it. */
         private val layers = GlassLayers(resources.displayMetrics.density)
         private var marks: List<GlassMark> = emptyList()
@@ -426,7 +427,11 @@ class BackdropBlurLayout @JvmOverloads constructor(
                 glass.setLayers(source.width(), source.height(), layers)
                 if (!pressVeil.isNaN()) glass.setPressVeil(pressVeil)
                 applyPress(glass)
+                val beforeScale = lastBlurScale
+                val curScale = GlassOptics.blurScale
+                lastBlurScale = curScale
                 if (sourceMoved || wasSplit != panelSplit.active ||
+                    beforeScale != curScale ||
                     beforeLow != layers.lowSigma || beforeHigh != layers.highSigma || beforeGlow != layers.glowCell[2]) {
                     recorded = false
                 }

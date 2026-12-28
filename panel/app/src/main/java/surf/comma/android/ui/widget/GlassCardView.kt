@@ -52,6 +52,8 @@ class GlassCardView(context: Context) : View(context) {
     private var tintColor: Int = Color.TRANSPARENT
     private var blurStrength: Float = 0.5f
     private var lastScrollOffset: Int = Int.MIN_VALUE
+    private var lastDx: Float = Float.NaN
+    private var lastDy: Float = Float.NaN
     private var lastBgVersion: Int = -1
     private var lastTint: Int = Color.TRANSPARENT
     private var lastBlur: Float = -1f
@@ -60,6 +62,14 @@ class GlassCardView(context: Context) : View(context) {
     private var lastH: Int = -1
     private var sheetReady: Boolean = false
     private var dirty: Boolean = true
+    private val scrollListener = android.view.ViewTreeObserver.OnScrollChangedListener {
+        dirty = true
+        invalidate()
+    }
+    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        dirty = true
+        invalidate()
+    }
 
     init {
         setWillNotDraw(false)
@@ -126,16 +136,18 @@ class GlassCardView(context: Context) : View(context) {
     private fun configureSheet(w: Int, h: Int, night: Boolean): GlassSheet {
         val side = minOf(w, h) / density
         val panel = GlassOptics.panel(side)
+        // Use the exact same blurScale -> sigmaDp pipeline as GlassTabBar / BackdropBlurLayout.
+        GlassOptics.blurScale = dev.probe.normsg.UiPrefs.glassBlurScale(blurStrength)
         layers.layout(w, h, panel, side)
         shapeBounds.set(0, 0, w, h)
         val glass = sheet ?: GlassSheet(context).also { sheet = it }
         glass.setShapes(GlassShape(Rect(shapeBounds), cornerRadiusPx), null, 0, 0, 0f)
         glass.setLayers(w, h, layers)
-        // Drive GlassSheet optical veil directly from the user's "玻璃模糊程度" slider (0 = clear, 1 = rich frost).
+        // Keep optical veil light & luminous (real frost comes from GlassLayers sigmaDp, not a milky curtain).
         val dynamicVeil = if (night) {
-            (0.04f + blurStrength * 0.28f).coerceIn(0.02f, 0.36f)
+            (0.03f + blurStrength * 0.14f).coerceIn(0.02f, 0.20f)
         } else {
-            (0.18f + blurStrength * 0.62f).coerceIn(0.12f, 0.84f)
+            (0.06f + blurStrength * 0.28f).coerceIn(0.04f, 0.36f)
         }
         glass.setPressVeil(dynamicVeil)
         glass.outputClip(outputClip)
@@ -234,14 +246,21 @@ class GlassCardView(context: Context) : View(context) {
         var drewGlassSheet = false
         if (src != null && Build.VERSION.SDK_INT >= 33) {
             drewGlassSheet = runCatching {
-                if (!sheetReady || sheet == null) {
+                val targetScale = dev.probe.normsg.UiPrefs.glassBlurScale(blurStrength)
+                if (!sheetReady || sheet == null || GlassOptics.blurScale != targetScale) {
                     configureSheet(w, h, night)
+                    dirty = true
                 }
-                if (dirty || !glassNode.hasDisplayList()) {
-                    getLocationOnScreen(myLoc)
-                    src.getLocationOnScreen(srcLoc)
-                    val dx = (srcLoc[0] - myLoc[0]).toFloat()
-                    val dy = (srcLoc[1] - myLoc[1]).toFloat()
+                // Always compare live screen coordinates so overscroll bounce and horizontal tab
+                // slides re-sample fresh refraction per frame with zero work when idle.
+                getLocationOnScreen(myLoc)
+                src.getLocationOnScreen(srcLoc)
+                val dx = (srcLoc[0] - myLoc[0]).toFloat()
+                val dy = (srcLoc[1] - myLoc[1]).toFloat()
+                val moved = dx != lastDx || dy != lastDy
+                if (dirty || moved || !glassNode.hasDisplayList()) {
+                    lastDx = dx
+                    lastDy = dy
                     glassNode.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
                     val rec = glassNode.beginRecording()
                     try {
@@ -314,7 +333,18 @@ class GlassCardView(context: Context) : View(context) {
         super.draw(canvas)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnScrollChangedListener(scrollListener)
+        addOnLayoutChangeListener(layoutListener)
+        dirty = true
+    }
+
     override fun onDetachedFromWindow() {
+        if (viewTreeObserver.isAlive) {
+            viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+        }
+        removeOnLayoutChangeListener(layoutListener)
         glassNode.discardDisplayList()
         sharpNode.discardDisplayList()
         blurNode.discardDisplayList()

@@ -136,16 +136,20 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false
 
-        // Set Comma's global flag BEFORE creating any views (recreated on toggle).
+        // Set Comma's global flag and unified blurScale BEFORE creating any views (recreated on toggle).
         isGlassMode = UiPrefs.liquidGlass(this)
         LiquidGlass.enabled = isGlassMode
+        surf.comma.android.ui.widget.GlassOptics.blurScale = UiPrefs.glassBlurScale(UiPrefs.blur(this))
 
         val theme = ThemeController(themeMode)
         val tab = mutableStateOf(0)
         val barHiddenState = mutableStateOf(false)
         val topCollapsedState = mutableStateOf(false)
 
-        background = BackgroundView(this)
+        background = BackgroundView(this).apply {
+            // Set theme-matched pageColor synchronously before first draw to eliminate recreate() flash.
+            pageColor = if (dark) AndroidColor.BLACK else AndroidColor.rgb(247, 247, 247)
+        }
         val commaHost = if (isGlassMode) {
             BackdropBlurLayout(this).apply {
                 mode = BackdropBlurLayout.Mode.GLASS
@@ -227,7 +231,7 @@ class MainActivity : ComponentActivity() {
                 }
                 addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
                     val h = bottom - top
-                    if (h > 0 && controller.topBarHeightPx.value != h) {
+                    if (h > 0 && controller.topCollapseProgress.value < 0.05f && controller.topBarHeightPx.value != h) {
                         controller.topBarHeightPx.value = h
                     }
                 }
@@ -491,6 +495,7 @@ class PanelController(
     val revision = mutableStateOf(0)
     val bgVersion = mutableStateOf(0)
     val topBarHeightPx = mutableStateOf(0)
+    val topCollapseProgress = mutableStateOf(0f)
     val hasBackgroundImage = mutableStateOf(false)
     val commaHost: BackdropBlurLayout? get() = host
     private var glassBar: GlassTabBar? = null
@@ -589,6 +594,7 @@ class PanelController(
     fun setBlur(value: Float) {
         val clamped = value.coerceIn(0f, 1f)
         UiPrefs.setBlur(activity, clamped)
+        surf.comma.android.ui.widget.GlassOptics.blurScale = UiPrefs.glassBlurScale(clamped)
         host?.blurRadiusPx = UiPrefs.blurToPx(clamped, activity.resources.displayMetrics.density)
         host?.invalidate()
         revision.value++
@@ -689,9 +695,16 @@ fun GuardApp(
     val listBottom = navBottom + 104.dp
 
     if (isGlassMode) {
+        val collapseRangePx = (72f * density).coerceAtLeast(1f)
+        val collapseProgress = if (collapseTitle) (scroll.value / collapseRangePx).coerceIn(0f, 1f) else 0f
+        SideEffect {
+            ui.topCollapseProgress.value = collapseProgress
+        }
         val solidPx = (statusTop.value * density).roundToInt()
-        val measuredTopDp = if (ui.topBarHeightPx.value > 0) ui.topBarHeightPx.value / density else (statusTop.value + 112f)
-        val bandPx = if (topBarBlur <= 0.01f) 0 else ((measuredTopDp + 16f * topBarBlur) * density).roundToInt()
+        val expandedTopDp = if (ui.topBarHeightPx.value > 0) ui.topBarHeightPx.value / density else (statusTop.value + 112f)
+        val compactTopDp = statusTop.value + 56f
+        val liveTopDp = expandedTopDp + (compactTopDp - expandedTopDp) * collapseProgress
+        val bandPx = if (topBarBlur <= 0.01f) 0 else ((liveTopDp + 18f * topBarBlur) * density).roundToInt()
         LaunchedEffect(bandPx, solidPx) {
             ui.updateTopBand(bandPx, solidPx)
         }
@@ -800,12 +813,37 @@ fun GuardApp(
 
 @Composable
 private fun GlassTopBarOverlay(tab: Int) {
-    TopAppBar(
-        color = Color.Transparent,
-        title = TAB_TITLES[tab],
-        largeTitle = TAB_TITLES[tab],
-        subtitle = TAB_SUBS[tab]
-    )
+    val ui = LocalPanelController.current
+    val p = ui.topCollapseProgress.value.coerceIn(0f, 1f)
+    val titleSize = (32f - 12f * p).sp
+    val topPad = (14f - 4f * p).dp
+    val bottomPad = (12f - 2f * p).dp
+    val subAlpha = (1f - p * 1.45f).coerceIn(0f, 1f)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 24.dp, end = 24.dp, top = topPad, bottom = bottomPad)
+    ) {
+        Text(
+            text = TAB_TITLES[tab],
+            fontSize = titleSize,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        if (subAlpha > 0.01f) {
+            Text(
+                text = TAB_SUBS[tab],
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = subAlpha),
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(top = (2f * subAlpha).dp)
+                    .graphicsLayer { alpha = subAlpha }
+            )
+        }
+    }
 }
 
 @Composable

@@ -97,6 +97,9 @@ data class GlassMark(val bounds: RectF, val radius: Float, val alpha: Float)
 internal object GlassOptics {
     /** The blurred copies are kept at one part in this many of the size, as the system keeps its own small. */
     const val CELL = 4
+    /** Global slider scale for real Gaussian blur sigma inside GlassLayers (0 = clear, 1 = Comma default, 2 = deep frost). */
+    @Volatile var blurScale: Float = 1f
+
     /** The wide blur laid into every regular glass: what passes under it leaves its colour and loses its detail. */
     const val FILL_SIGMA_DP = 16f
     /** The blur at the middle of a glass that is all panel, and the share of it a panel has by its edge. */
@@ -139,8 +142,11 @@ internal object GlassOptics {
      */
     fun blurs(panel: Float, density: Float): Pair<Float, Float>? {
         if (panel <= 0f) return null
-        val narrow = max(PANEL_SIGMA_DP * PANEL_EDGE_SHARE * panel, sqrt(spent(CELL)) / density)
-        val wide = PANEL_SIGMA_DP * panel
+        val s = blurScale.coerceIn(0f, 2f)
+        if (s <= 0.01f) return 0f to 0f
+        val floor = sqrt(spent(CELL)) / density
+        val narrow = max(PANEL_SIGMA_DP * PANEL_EDGE_SHARE * panel * s, floor)
+        val wide = PANEL_SIGMA_DP * panel * s
         return narrow to (if (wide > narrow + 0.05f) wide else 0f)
     }
 
@@ -212,10 +218,11 @@ internal class GlassLayers(private val density: Float) {
 
         // Pack fill and edge beside half (top-right quadrant), and panel-only blurs (low, high, glow) below.
         // Because half is W/2 x H/2 and each blur cell is W/4 x H/4 (glow W/8 x H/8), all 6 fit within W x H.
+        val s = GlassOptics.blurScale.coerceIn(0f, 2f)
         val rightCol = halfWidth + GAP
-        place(fill, 0, fillCell, rightCol, 0, cellWidth, cellHeight, GlassOptics.FILL_SIGMA_DP, GlassOptics.CELL)
+        place(fill, 0, fillCell, rightCol, 0, cellWidth, cellHeight, GlassOptics.FILL_SIGMA_DP * s, GlassOptics.CELL)
         val edgeTop = cellHeight + GAP
-        place(edge, 4, edgeCell, rightCol, edgeTop, cellWidth, cellHeight, GlassOptics.EDGE_SIGMA_DP, GlassOptics.CELL)
+        place(edge, 4, edgeCell, rightCol, edgeTop, cellWidth, cellHeight, GlassOptics.EDGE_SIGMA_DP * s, GlassOptics.CELL)
 
         var cellsMaxRight = rightCol + cellWidth
         var cellsMaxBottom = max(halfHeight, edgeTop + cellHeight)

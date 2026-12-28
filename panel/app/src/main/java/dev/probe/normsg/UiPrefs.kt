@@ -53,6 +53,9 @@ object UiPrefs {
     /** Single shared converter used identically on cold start and slider drag. */
     fun blurToPx(value: Float, density: Float): Float = value.coerceIn(0f, 1f) * MAX_BLUR_DP * density
 
+    /** Shared scale for Comma's GlassLayers sigmaDp (0 = crystal clear, 0.5 -> 1.0x default, 1.0 -> 2.0x heavy frost). */
+    fun glassBlurScale(value: Float): Float = value.coerceIn(0f, 1f) * 2f
+
     fun blurRadiusPx(ctx: Context): Float = blurToPx(blur(ctx), ctx.resources.displayMetrics.density)
 
     /** Top bar frosted blur strength 0..1; default 0.65 so scrolling content reads clearly frosted. */
