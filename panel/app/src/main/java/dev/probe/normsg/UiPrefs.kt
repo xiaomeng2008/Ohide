@@ -29,27 +29,14 @@ object UiPrefs {
 
     fun prefs(ctx: Context): SharedPreferences = Settings.of(ctx)
 
-    /** Resolves effective dark mode using the user's in-app theme preference first, then system uiMode. */
-    fun isDark(ctx: Context): Boolean = when (theme(ctx)) {
-        ColorSchemeMode.Dark -> true
-        ColorSchemeMode.Light -> false
-        else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    }
+    /** Strictly follows the system dark mode configuration (in-app theme override removed). */
+    fun isDark(ctx: Context): Boolean =
+        (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    fun theme(ctx: Context): ColorSchemeMode = when (prefs(ctx).getString(KEY_THEME, "system")) {
-        "light" -> ColorSchemeMode.Light
-        "dark" -> ColorSchemeMode.Dark
-        else -> ColorSchemeMode.System
-    }
+    fun theme(ctx: Context): ColorSchemeMode = ColorSchemeMode.System
 
     fun setTheme(ctx: Context, mode: ColorSchemeMode) {
-        prefs(ctx).edit().putString(
-            KEY_THEME, when (mode) {
-                ColorSchemeMode.Light -> "light"
-                ColorSchemeMode.Dark -> "dark"
-                else -> "system"
-            }
-        ).apply()
+        prefs(ctx).edit().putString(KEY_THEME, "system").apply()
     }
 
     fun useBgImage(ctx: Context) = prefs(ctx).getBoolean(KEY_BG_IMAGE, false)

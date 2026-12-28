@@ -1335,7 +1335,6 @@ private fun SettingsScreen(
     val ctx = LocalContext.current
     val ui = LocalPanelController.current
     val rev = ui.revision.value
-    val theme = remember(rev) { ui.theme() }
     val blur = remember(rev) { ui.blur() }
     val topBarBlur = remember(rev) { ui.topBarBlur() }
     val elasticity = remember(rev) { ui.glassElasticity() }
@@ -1459,16 +1458,6 @@ private fun SettingsScreen(
                     valueRange = 0f..1f,
                     glowEnabled = buttonGlow
                 )
-            }
-            RowDivider()
-            RowLabel("主题")
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ChoiceChip("跟随系统", theme == ColorSchemeMode.System) { ui.setTheme(ColorSchemeMode.System) }
-                ChoiceChip("浅色", theme == ColorSchemeMode.Light) { ui.setTheme(ColorSchemeMode.Light) }
-                ChoiceChip("深色", theme == ColorSchemeMode.Dark) { ui.setTheme(ColorSchemeMode.Dark) }
             }
             RowDivider()
             SwitchRow(
@@ -1646,20 +1635,30 @@ private fun PanelCard(
     if (realCommaGlass) {
         val elasticity = remember(rev) { ui.glassElasticity() }
         val (cardStiffness, cardDamping) = remember(elasticity) { UiPrefs.glassSpringParams(elasticity) }
-        var prevScroll by remember { mutableIntStateOf(scrollOffset) }
-        val deltaTarget = ((scrollOffset - prevScroll) * 0.08f).coerceIn(-6f, 6f)
-        LaunchedEffect(scrollOffset) {
-            prevScroll = scrollOffset
-        }
-        val microShiftY by animateFloatAsState(
-            targetValue = deltaTarget,
+        var isPressed by remember { mutableStateOf(false) }
+        var dragXTarget by remember { mutableFloatStateOf(0f) }
+        var dragYTarget by remember { mutableFloatStateOf(0f) }
+        val shiftX by animateFloatAsState(
+            targetValue = dragXTarget,
             animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
-            label = "cardMicroShiftY"
+            label = "cardDragX"
         )
-        val microScale by animateFloatAsState(
-            targetValue = 1f + (kotlin.math.abs(deltaTarget) / 6f) * 0.006f,
+        val shiftY by animateFloatAsState(
+            targetValue = dragYTarget,
             animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
-            label = "cardMicroScale"
+            label = "cardDragY"
+        )
+        val targetScaleX = if (isPressed) (1.018f + (kotlin.math.abs(dragXTarget) / 18f) * 0.012f) else 1f
+        val targetScaleY = if (isPressed) (1.016f - (kotlin.math.abs(dragXTarget) / 18f) * 0.008f) else 1f
+        val scaleX by animateFloatAsState(
+            targetValue = targetScaleX,
+            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            label = "cardScaleX"
+        )
+        val scaleY by animateFloatAsState(
+            targetValue = targetScaleY,
+            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            label = "cardScaleY"
         )
         val tintColor = MiuixTheme.colorScheme.surfaceContainer
             .copy(alpha = if (hasBgImage) 0.42f else 0.56f)
@@ -1669,10 +1668,40 @@ private fun PanelCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(Unit) {
+                    // Non-consuming Initial-pass observer so verticalScroll, switches, sliders & buttons
+                    // keep 100% normal input while the glass card follows press/drag elastically.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        )
+                        isPressed = true
+                        val startPos = down.position
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                )
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) break
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+                                dragXTarget = (dx * 0.09f).coerceIn(-18f, 18f)
+                                dragYTarget = (dy * 0.09f).coerceIn(-18f, 18f)
+                            }
+                        } finally {
+                            isPressed = false
+                            dragXTarget = 0f
+                            dragYTarget = 0f
+                        }
+                    }
+                }
                 .graphicsLayer {
-                    translationY = -microShiftY
-                    scaleX = microScale
-                    scaleY = microScale
+                    translationX = shiftX
+                    translationY = shiftY
+                    this.scaleX = scaleX
+                    this.scaleY = scaleY
                 }
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInWindow()
