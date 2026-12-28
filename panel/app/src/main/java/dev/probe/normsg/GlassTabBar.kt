@@ -148,7 +148,7 @@ class GlassTabBar(
                     val cur = selectedIndex.value
                     if (cur != lastSyncedSelection && width > 0 && !lens.isUp) {
                         lastSyncedSelection = cur
-                        post { updateMarks(show = true) }
+                        updateMarks(show = true)
                     }
                     Row(
                         Modifier
@@ -363,11 +363,19 @@ class GlassTabBar(
         animate().cancel()
         if (value) {
             pressing = false
+            barScaleXSpring.cancel()
+            barScaleYSpring.cancel()
+            barShiftXSpring.cancel()
+            scaleX = 1f
+            scaleY = 1f
+            translationX = 0f
             lens.dismiss()
         } else {
             if (visibility != VISIBLE) visibility = VISIBLE
             if (capsulePath.isEmpty || width == 0) {
                 frost()
+            } else {
+                updateMarks(show = !lens.isUp)
             }
         }
         animate()

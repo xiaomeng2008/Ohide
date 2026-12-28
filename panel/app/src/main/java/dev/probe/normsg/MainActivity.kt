@@ -702,9 +702,9 @@ fun GuardApp(
         }
         val solidPx = (statusTop.value * density).roundToInt()
         val expandedTopDp = if (ui.topBarHeightPx.value > 0) ui.topBarHeightPx.value / density else (statusTop.value + 112f)
-        val compactTopDp = statusTop.value + 56f
+        val compactTopDp = statusTop.value + 64f
         val liveTopDp = expandedTopDp + (compactTopDp - expandedTopDp) * collapseProgress
-        val bandPx = if (topBarBlur <= 0.01f) 0 else ((liveTopDp + 18f * topBarBlur) * density).roundToInt()
+        val bandPx = if (topBarBlur <= 0.01f) 0 else ((liveTopDp + 24f * topBarBlur) * density).roundToInt()
         LaunchedEffect(bandPx, solidPx) {
             ui.updateTopBand(bandPx, solidPx)
         }
@@ -814,7 +814,11 @@ fun GuardApp(
 @Composable
 private fun GlassTopBarOverlay(tab: Int) {
     val ui = LocalPanelController.current
-    val p = ui.topCollapseProgress.value.coerceIn(0f, 1f)
+    val p by animateFloatAsState(
+        targetValue = ui.topCollapseProgress.value.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "glassTopBarCollapse"
+    )
     val titleSize = (32f - 12f * p).sp
     val topPad = (14f - 4f * p).dp
     val bottomPad = (12f - 2f * p).dp

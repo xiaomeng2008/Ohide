@@ -22,19 +22,29 @@ class BackgroundView(context: Context) : View(context) {
 
     @Volatile var pageColor: Int = Color.BLACK
         set(value) {
+            if (field == value) return
             field = value
             scrim.color = value
             scrim.alpha = (SCRIM_ALPHA * 255).toInt()
+            snapshotVersion++
+            cachedSnapshot = null
             invalidate()
         }
 
     private var bitmap: Bitmap? = null
+    private var cachedSnapshot: Bitmap? = null
+    private var cachedSnapW = 0
+    private var cachedSnapH = 0
+    private var cachedSnapVersion = -1
+    private var snapshotVersion = 0
     private var bgScale: Float = 1f
     private var bgOffsetX: Float = 0f
     private var bgOffsetY: Float = 0f
 
     fun loadImage(file: File?) {
         bitmap = decode(file)
+        snapshotVersion++
+        cachedSnapshot = null
         invalidate()
     }
 
@@ -46,14 +56,45 @@ class BackgroundView(context: Context) : View(context) {
         bgScale = s
         bgOffsetX = ox
         bgOffsetY = oy
+        snapshotVersion++
+        cachedSnapshot = null
         invalidate()
     }
 
+    /**
+     * Returns a cached screen-space bitmap of the cropped+scrimmed wallpaper so multiple
+     * GlassCardViews can blit it in one GPU call during fast overscroll without re-running onDraw.
+     */
+    fun getSnapshot(): Bitmap? {
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) return null
+        val cur = cachedSnapshot
+        if (cur != null && !cur.isRecycled &&
+            cachedSnapW == w && cachedSnapH == h && cachedSnapVersion == snapshotVersion
+        ) {
+            return cur
+        }
+        val sw = (w / 2).coerceAtLeast(1)
+        val sh = (h / 2).coerceAtLeast(1)
+        val snap = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(snap)
+        c.scale(sw.toFloat() / w, sh.toFloat() / h)
+        drawBackground(c, w.toFloat(), h.toFloat())
+        cachedSnapshot = snap
+        cachedSnapW = w
+        cachedSnapH = h
+        cachedSnapVersion = snapshotVersion
+        return snap
+    }
+
     override fun onDraw(canvas: Canvas) {
+        drawBackground(canvas, width.toFloat(), height.toFloat())
+    }
+
+    private fun drawBackground(canvas: Canvas, w: Float, h: Float) {
         canvas.drawColor(pageColor)
         val bmp = bitmap ?: return
-        val w = width.toFloat()
-        val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val baseScale = maxOf(w / bmp.width, h / bmp.height)
         val scale = baseScale * bgScale

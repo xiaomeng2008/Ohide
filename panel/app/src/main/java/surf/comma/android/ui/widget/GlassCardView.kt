@@ -62,14 +62,9 @@ class GlassCardView(context: Context) : View(context) {
     private var lastH: Int = -1
     private var sheetReady: Boolean = false
     private var dirty: Boolean = true
-    private val scrollListener = android.view.ViewTreeObserver.OnScrollChangedListener {
-        dirty = true
-        invalidate()
-    }
-    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        dirty = true
-        invalidate()
-    }
+    private val srcRect = Rect()
+    private val dstRect = RectF()
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
         setWillNotDraw(false)
@@ -251,25 +246,33 @@ class GlassCardView(context: Context) : View(context) {
                     configureSheet(w, h, night)
                     dirty = true
                 }
-                // Always compare live screen coordinates so overscroll bounce and horizontal tab
-                // slides re-sample fresh refraction per frame with zero work when idle.
+                // Compare live screen coordinates without spamming OnScrollChangedListener invalidates.
+                // Blit BackgroundView's cached snapshot bitmap instead of calling src.draw() per card.
                 getLocationOnScreen(myLoc)
                 src.getLocationOnScreen(srcLoc)
                 val dx = (srcLoc[0] - myLoc[0]).toFloat()
                 val dy = (srcLoc[1] - myLoc[1]).toFloat()
-                val moved = dx != lastDx || dy != lastDy
+                val moved = lastDx.isNaN() || lastDy.isNaN() ||
+                    kotlin.math.abs(dx - lastDx) >= 1.5f || kotlin.math.abs(dy - lastDy) >= 1.5f
                 if (dirty || moved || !glassNode.hasDisplayList()) {
                     lastDx = dx
                     lastDy = dy
+                    val bgBmp = (src as? dev.probe.normsg.BackgroundView)?.getSnapshot()
                     glassNode.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
                     val rec = glassNode.beginRecording()
                     try {
                         layers.record(rec, w, h) { c ->
                             c.drawColor(pageColor)
-                            c.save()
-                            c.translate(dx, dy)
-                            src.draw(c)
-                            c.restore()
+                            if (bgBmp != null && !bgBmp.isRecycled) {
+                                srcRect.set(0, 0, bgBmp.width, bgBmp.height)
+                                dstRect.set(dx, dy, dx + src.width, dy + src.height)
+                                c.drawBitmap(bgBmp, srcRect, dstRect, bmpPaint)
+                            } else {
+                                c.save()
+                                c.translate(dx, dy)
+                                src.draw(c)
+                                c.restore()
+                            }
                         }
                     } finally {
                         glassNode.endRecording()
@@ -333,18 +336,7 @@ class GlassCardView(context: Context) : View(context) {
         super.draw(canvas)
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        viewTreeObserver.addOnScrollChangedListener(scrollListener)
-        addOnLayoutChangeListener(layoutListener)
-        dirty = true
-    }
-
     override fun onDetachedFromWindow() {
-        if (viewTreeObserver.isAlive) {
-            viewTreeObserver.removeOnScrollChangedListener(scrollListener)
-        }
-        removeOnLayoutChangeListener(layoutListener)
         glassNode.discardDisplayList()
         sharpNode.discardDisplayList()
         blurNode.discardDisplayList()
