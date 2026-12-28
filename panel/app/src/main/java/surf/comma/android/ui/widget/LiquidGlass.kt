@@ -1339,7 +1339,7 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
 
                     $exactSdfBlock
                     float deep = -d * invDensity;
-                    float height = min(m * 0.25, 24.0) * density;
+                    float height = min(m * 0.25, 20.0) * density;
                     float2 n = float2(0.0, -1.0);
                     float cover = 1.0;
                     if (-d < height || deep < 8.7 || d > -1.5) {
@@ -1368,23 +1368,13 @@ internal class GlassSheet(context: Context, private val shadow: Boolean = true) 
                     if (cover <= 0.0) return around;
 
                     float2 q = p;
-                    float prismWeight = 0.0;
-                    float2 prismDelta = float2(0.0);
                     if (-d < height) {
-                        float amount = min(m * 0.62, 74.0) * density;
+                        float amount = min(m * 0.5, 60.0) * density;
                         float u = 1.0 - clamp(-d / height, 0.0, 1.0);
-                        prismDelta = n * (amount * (1.0 - sqrt(max(1.0 - u * u, 0.0))));
-                        q = p - prismDelta;
-                        prismWeight = u * u * 0.65;
+                        q = p - n * (amount * (1.0 - sqrt(max(1.0 - u * u, 0.0))));
                     }
 
                     $sampleBaseBlock
-                    if (prismWeight > 0.0) {
-                        float3 pr = sharp(q - prismDelta * 0.095);
-                        float3 pb = sharp(q + prismDelta * 0.095);
-                        color.r = mix(color.r, pr.r, prismWeight * 0.72);
-                        color.b = mix(color.b, pb.b, prismWeight * 0.72);
-                    }
                     color = mix(color, float3(tint.rgb), float(tint.a));
                     $pressVeilLine
                     if (deep < 21.0) {
@@ -1737,7 +1727,7 @@ internal class GlassLens(
         private const val SHADOW_REACH_DP = 32f
         private const val SHADOW_DROP_DP = 10f
         /** How much further red reaches than green, and blue less, as a share of the reach. */
-        private const val DISPERSION = 0.08f
+        private const val DISPERSION = 0.04f
         /** How far clear glass turns blue towards cyan, as the system's does. */
         const val CLEAR_CYAN = 0.12f
 

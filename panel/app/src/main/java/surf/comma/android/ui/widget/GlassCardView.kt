@@ -52,6 +52,8 @@ class GlassCardView(context: Context) : View(context) {
     private var tintColor: Int = Color.TRANSPARENT
     private var blurStrength: Float = 0.5f
     private var lastScrollOffset: Int = Int.MIN_VALUE
+    private var composeWinX: Float = Float.NaN
+    private var composeWinY: Float = Float.NaN
     private var lastDx: Float = Float.NaN
     private var lastDy: Float = Float.NaN
     private var lastBgVersion: Int = -1
@@ -79,18 +81,22 @@ class GlassCardView(context: Context) : View(context) {
         tint: Int,
         blur: Float,
         scrollOffset: Int,
-        bgVersion: Int = 0
+        bgVersion: Int = 0,
+        winX: Float = Float.NaN,
+        winY: Float = Float.NaN
     ) {
         val rPx = cornerRadiusDp * density
         val night = isNight()
         val b = blur.coerceIn(0f, 1f)
+        val posChanged = (!winX.isNaN() && winX != composeWinX) || (!winY.isNaN() && winY != composeWinY)
         val changed = sourceView !== source ||
             cornerRadiusPx != rPx ||
             lastTint != tint ||
             lastBlur != b ||
             lastScrollOffset != scrollOffset ||
             lastBgVersion != bgVersion ||
-            lastNight != night
+            lastNight != night ||
+            posChanged
         sourceView = source
         cornerRadiusPx = rPx
         tintColor = tint
@@ -102,6 +108,8 @@ class GlassCardView(context: Context) : View(context) {
         lastBlur = b
         lastScrollOffset = scrollOffset
         lastBgVersion = bgVersion
+        composeWinX = winX
+        composeWinY = winY
         if (lastNight != night) {
             lastNight = night
             sheetReady = false
@@ -246,14 +254,22 @@ class GlassCardView(context: Context) : View(context) {
                     configureSheet(w, h, night)
                     dirty = true
                 }
-                // Compare live screen coordinates without spamming OnScrollChangedListener invalidates.
-                // Blit BackgroundView's cached snapshot bitmap instead of calling src.draw() per card.
-                getLocationOnScreen(myLoc)
+                // Zero deadband: prefer Compose positionInWindow() when available (tracks AnimatedContent
+                // & Compose layer transforms cleanly), falling back to live View getLocationOnScreen.
                 src.getLocationOnScreen(srcLoc)
-                val dx = (srcLoc[0] - myLoc[0]).toFloat()
-                val dy = (srcLoc[1] - myLoc[1]).toFloat()
-                val moved = lastDx.isNaN() || lastDy.isNaN() ||
-                    kotlin.math.abs(dx - lastDx) >= 1.5f || kotlin.math.abs(dy - lastDy) >= 1.5f
+                val cardX: Float
+                val cardY: Float
+                if (!composeWinX.isNaN() && !composeWinY.isNaN()) {
+                    cardX = composeWinX
+                    cardY = composeWinY
+                } else {
+                    getLocationOnScreen(myLoc)
+                    cardX = myLoc[0].toFloat()
+                    cardY = myLoc[1].toFloat()
+                }
+                val dx = srcLoc[0].toFloat() - cardX
+                val dy = srcLoc[1].toFloat() - cardY
+                val moved = lastDx.isNaN() || lastDy.isNaN() || dx != lastDx || dy != lastDy
                 if (dirty || moved || !glassNode.hasDisplayList()) {
                     lastDx = dx
                     lastDy = dy

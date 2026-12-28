@@ -5,12 +5,12 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.9 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.10 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.9>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.10>
 
-## v1.3.9 闪退修复
+## v1.3.10 闪退修复
 
 - **修复 `v1.3.5` 滚动/切页闪退**：`TopBarBlurView` 此前作为 `BackdropBlurLayout` 子视图调用 `commaHost.draw(rec)`，触发 `content.beginRecording()` 嵌套调用并损坏 HWUI `DisplayListCanvas`。现已：
   - 在液态玻璃模式下将 `TopAppBar` 移至独立的同级 `GlassTopBarOverlay`，并由 `BackdropBlurLayout.setTopBand()`（`drawTopTint = false`）输出纯渐进模糊，**零叠色、零嵌套录制、零闪退**；
@@ -116,3 +116,9 @@ Zygisk 属性桥接模块：把 `zygisk/module/` 下全部内容作为 zip 根�
 - 本项目整体按 **AGPL-3.0** 分发；许可证全文见 [LICENSE](LICENSE)。
 - 第三方组件许可证与声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[CREDITS.md](CREDITS.md) 和 `LICENSES/`。
 - 液态玻璃渲染核心来自 **AFK-surf/Comma**（**AGPL-3.0-only**）；对应源码已包含在 `panel/app/src/main/java/surf/comma/`。
+
+### v1.3.10 (18)
+- 色散与折射强度回退至 v1.3.8 参数，消除高对比度线条边缘过强彩边。
+- 修复纵向越位回弹时卡片背景卡帧问题：由 Compose onGloballyPositioned 实时传递窗口坐标。
+- 修复页面从底部回到顶部时的抖动：锁定展开态顶栏预留高度，并将顶栏折叠动画改为纯 GPU graphicsLayer 缩放与透明度变换。
+- 修复底栏上滑收起/恢复时的胶囊与图标错位，每帧同步浮动玻璃组坐标与透明度。

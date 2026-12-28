@@ -55,11 +55,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -231,7 +234,9 @@ class MainActivity : ComponentActivity() {
                 }
                 addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
                     val h = bottom - top
-                    if (h > 0 && controller.topCollapseProgress.value < 0.05f && controller.topBarHeightPx.value != h) {
+                    // Lock to the max (fully expanded) height so Scaffold topPad never jumps
+                    // or oscillates while returning from bottom to scroll.value == 0.
+                    if (h > controller.topBarHeightPx.value) {
                         controller.topBarHeightPx.value = h
                     }
                 }
@@ -819,34 +824,37 @@ private fun GlassTopBarOverlay(tab: Int) {
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "glassTopBarCollapse"
     )
-    val titleSize = (32f - 12f * p).sp
-    val topPad = (14f - 4f * p).dp
-    val bottomPad = (12f - 2f * p).dp
+    // Pure GPU transform (scale + translation + alpha) keeps measured height 100% constant,
+    // eliminating text relayout and top-of-page twitch when returning to scroll.value == 0.
+    val titleScale = 1f - 0.375f * p
     val subAlpha = (1f - p * 1.45f).coerceIn(0f, 1f)
     Column(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = topPad, bottom = bottomPad)
+            .padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 12.dp)
     ) {
         Text(
             text = TAB_TITLES[tab],
-            fontSize = titleSize,
+            fontSize = 32.sp,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1
+            maxLines = 1,
+            modifier = Modifier.graphicsLayer {
+                scaleX = titleScale
+                scaleY = titleScale
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
         )
-        if (subAlpha > 0.01f) {
-            Text(
-                text = TAB_SUBS[tab],
-                fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = subAlpha),
-                maxLines = 1,
-                modifier = Modifier
-                    .padding(top = (2f * subAlpha).dp)
-                    .graphicsLayer { alpha = subAlpha }
-            )
-        }
+        Text(
+            text = TAB_SUBS[tab],
+            fontSize = 13.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .graphicsLayer { alpha = subAlpha }
+        )
     }
 }
 
@@ -1627,9 +1635,16 @@ private fun PanelCard(
         val tintColor = MiuixTheme.colorScheme.surfaceContainer
             .copy(alpha = if (hasBgImage) 0.42f else 0.56f)
             .toArgb()
+        var winX by remember { mutableFloatStateOf(Float.NaN) }
+        var winY by remember { mutableFloatStateOf(Float.NaN) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInWindow()
+                    winX = pos.x
+                    winY = pos.y
+                }
                 .shadow(
                     elevation = 4.dp,
                     shape = cardShape,
@@ -1647,7 +1662,9 @@ private fun PanelCard(
                         tint = tintColor,
                         blur = blurStrength,
                         scrollOffset = scrollOffset,
-                        bgVersion = bgVersion
+                        bgVersion = bgVersion,
+                        winX = winX,
+                        winY = winY
                     )
                 },
                 modifier = Modifier.matchParentSize()

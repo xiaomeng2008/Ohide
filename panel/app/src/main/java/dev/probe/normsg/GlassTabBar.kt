@@ -213,8 +213,8 @@ class GlassTabBar(
 
     private fun frost() {
         if (width == 0 || height == 0) return
-        val dx = (left - host.left).toFloat()
-        val dy = (top - host.top).toFloat()
+        val dx = left + translationX - host.left
+        val dy = top + translationY - host.top
         val capsule = Rect(dx.roundToInt(), dy.roundToInt(), (dx + width).roundToInt(), (dy + height).roundToInt())
         val radius = minOf(width, height) / 2f
         host.setFloatingGroup(KEY, listOf(GlassShape(capsule, radius)), 0f)
@@ -258,8 +258,8 @@ class GlassTabBar(
             host.setFloatingMarks(KEY, emptyList())
             return
         }
-        val dx = (left - host.left).toFloat()
-        val dy = (top - host.top).toFloat()
+        val dx = left + translationX - host.left
+        val dy = top + translationY - host.top
         val cx = dx + itemCenter(selectedIndex.value.coerceIn(0, items.lastIndex))
         val cy = dy + height / 2f
         markBox.set(cx - restW / 2f, cy - restH / 2f, cx + restW / 2f, cy + restH / 2f)
@@ -271,7 +271,7 @@ class GlassTabBar(
 
     private fun drawUnderLens(canvas: Canvas) {
         canvas.save()
-        canvas.translate((host.left - left).toFloat(), (host.top - top).toFloat())
+        canvas.translate(host.left - (left + translationX), host.top - (top + translationY))
         host.drawContent(canvas)
         host.drawFloating(KEY, canvas)
         canvas.restore()
@@ -294,7 +294,7 @@ class GlassTabBar(
             // appears around the corners when overlapping scrolled card text.
             canvas.save()
             canvas.clipPath(capsulePath)
-            canvas.translate((host.left - left).toFloat(), (host.top - top).toFloat())
+            canvas.translate(host.left - (left + translationX), host.top - (top + translationY))
             host.drawContent(canvas)
             host.drawFloating(KEY, canvas)
             canvas.restore()
@@ -383,9 +383,16 @@ class GlassTabBar(
             .alpha(targetAlpha)
             .setInterpolator(hideInterpolator)
             .setDuration(240L)
+            .setUpdateListener {
+                host.setFloatingAlpha(KEY, alpha)
+                frost()
+            }
             .withEndAction {
+                host.setFloatingAlpha(KEY, alpha)
                 if (hidden) {
                     visibility = INVISIBLE
+                } else {
+                    frost()
                 }
             }
             .start()
