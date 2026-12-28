@@ -91,6 +91,9 @@ class GlassCardView(context: Context) : View(context) {
         tintColor = tint
         blurStrength = b
         lastTint = tint
+        if (lastBlur != b) {
+            sheetReady = false
+        }
         lastBlur = b
         lastScrollOffset = scrollOffset
         lastBgVersion = bgVersion
@@ -128,7 +131,13 @@ class GlassCardView(context: Context) : View(context) {
         val glass = sheet ?: GlassSheet(context).also { sheet = it }
         glass.setShapes(GlassShape(Rect(shapeBounds), cornerRadiusPx), null, 0, 0, 0f)
         glass.setLayers(w, h, layers)
-        glass.setPressVeil(if (night) 0.125f else 0.78f)
+        // Drive GlassSheet optical veil directly from the user's "玻璃模糊程度" slider (0 = clear, 1 = rich frost).
+        val dynamicVeil = if (night) {
+            (0.04f + blurStrength * 0.28f).coerceIn(0.02f, 0.36f)
+        } else {
+            (0.18f + blurStrength * 0.62f).coerceIn(0.12f, 0.84f)
+        }
+        glass.setPressVeil(dynamicVeil)
         glass.outputClip(outputClip)
         glassNode.setPosition(0, 0, layers.nodeWidth, layers.nodeHeight)
         glassNode.clipToOutline = false

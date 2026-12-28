@@ -5,12 +5,12 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.6 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.7 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.6>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.7>
 
-## v1.3.6 闪退修复
+## v1.3.7 闪退修复
 
 - **修复 `v1.3.5` 滚动/切页闪退**：`TopBarBlurView` 此前作为 `BackdropBlurLayout` 子视图调用 `commaHost.draw(rec)`，触发 `content.beginRecording()` 嵌套调用并损坏 HWUI `DisplayListCanvas`。现已：
   - 在液态玻璃模式下将 `TopAppBar` 移至独立的同级 `GlassTopBarOverlay`，并由 `BackdropBlurLayout.setTopBand()`（`drawTopTint = false`）输出纯渐进模糊，**零叠色、零嵌套录制、零闪退**；

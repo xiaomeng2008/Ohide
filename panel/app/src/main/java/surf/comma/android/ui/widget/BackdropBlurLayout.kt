@@ -84,6 +84,15 @@ class BackdropBlurLayout @JvmOverloads constructor(
     /** Whether the top progressive blur band paints a solid page-colour tint over itself. */
     var drawTopTint: Boolean = true
 
+    /** Optional independent blur radius for the top band (falls back to [blurRadiusPx] when NaN). */
+    var topBlurRadiusPx: Float = Float.NaN
+        set(value) {
+            if (field == value) return
+            field = value
+            top.rebuild()
+            invalidate()
+        }
+
     private val pageColor = ContextCompat.getColor(context, R.color.token_bg_primary)
     private val desaturate = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(BLUR_SATURATION) })
     private val top = Band(fromTop = true)
@@ -328,13 +337,14 @@ class BackdropBlurLayout @JvmOverloads constructor(
         } finally { node.endRecording() }
     }
 
-    private fun blur(radius: Float): RenderEffect? =
+    private fun blur(radius: Float, preserveColor: Boolean = false): RenderEffect? =
         if (blurs && radius > 0f) {
             // Clamp, not decal: a clipped edge must not blur into transparency.
             val blurred = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+            if (preserveColor) blurred
             // Most of the colour is taken out, so a coloured bubble passing under the chrome
             // leaves a neutral haze instead of tinting the bar.
-            RenderEffect.createColorFilterEffect(desaturate, blurred)
+            else RenderEffect.createColorFilterEffect(desaturate, blurred)
         } else null
 
     private inner class Patch(private val key: String) {
@@ -726,7 +736,8 @@ class BackdropBlurLayout @JvmOverloads constructor(
             // The fallback has no blur to hide text, so its ramp is close to the page colour.
             tint.shader = ramp(pageColor, if (mode == Mode.FADE) FADE_ALPHA else TINT_ALPHA, solid, 1f, heightPx.toFloat())
             layers.forEachIndexed { index, node ->
-                val rawRadius = blurRadiusPx * bandLayerRadius(index)
+                val baseRadius = if (fromTop && !topBlurRadiusPx.isNaN()) topBlurRadiusPx else blurRadiusPx
+                val rawRadius = baseRadius * bandLayerRadius(index)
                 // Wide Gaussian blurs (radius >= 8 px) are mathematically indistinguishable at 0.5x resolution when
                 // compensated for downsampling variance, cutting blur work ~8x.
                 val scale = if (rawRadius >= 8f && width >= 4 && heightPx >= 4) 2 else 1
@@ -740,7 +751,7 @@ class BackdropBlurLayout @JvmOverloads constructor(
                 } else {
                     rawRadius
                 }
-                val blurred = blur(effectiveRadius)
+                val blurred = blur(effectiveRadius, preserveColor = fromTop && !drawTopTint)
                 node.setRenderEffect(blurred?.let {
                     val mask = RenderEffect.createShaderEffect(ramp(Color.BLACK, 1f, solid, bandLayerReach(index), heightPx.toFloat() / scale))
                     RenderEffect.createBlendModeEffect(it, mask, BlendMode.DST_IN)
@@ -817,7 +828,7 @@ class BackdropBlurLayout @JvmOverloads constructor(
         /** Page colour at the edge in the gradient fallback. */
         const val FADE_ALPHA = 0.94f
         /** Passes in a band's progressive blur. */
-        const val BAND_LAYERS = 3
+        const val BAND_LAYERS = 4
         private const val RAMP_STOPS = 16
         /** The most shapes a glass patch melts together. */
         private const val GROUP_SIZE = 2

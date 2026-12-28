@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 mode = BackdropBlurLayout.Mode.GLASS
                 drawTopTint = false
                 blurRadiusPx = UiPrefs.blurRadiusPx(this@MainActivity)
+                topBlurRadiusPx = UiPrefs.blurToPx(UiPrefs.topBarBlur(this@MainActivity), resources.displayMetrics.density)
             }
         } else {
             null
@@ -213,7 +214,10 @@ class MainActivity : ComponentActivity() {
             // Pure unblurred TopAppBar chrome sits above commaHost so commaHost's progressive top
             // blur (drawTopTint = false) blurs BOTH wallpaper and scrolling cards underneath with
             // zero nested RenderNode.beginRecording() and zero tinted dark/grey overlay!
+            // Pass-through touch wrapper guarantees this overlay NEVER intercepts scroll gestures.
             val topBarOverlay = ComposeView(this).apply {
+                isClickable = false
+                isFocusable = false
                 setContent {
                     CompositionLocalProvider(LocalPanelController provides controller) {
                         MiuixTheme(controller = theme) {
@@ -221,9 +225,29 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+                    val h = bottom - top
+                    if (h > 0 && controller.topBarHeightPx.value != h) {
+                        controller.topBarHeightPx.value = h
+                    }
+                }
+            }
+            val topBarTouchPassThrough = object : FrameLayout(this) {
+                override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+            }.apply {
+                isClickable = false
+                isFocusable = false
+                addView(
+                    topBarOverlay,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP
+                    )
+                )
             }
             root.addView(
-                topBarOverlay,
+                topBarTouchPassThrough,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -466,6 +490,7 @@ class PanelController(
 ) {
     val revision = mutableStateOf(0)
     val bgVersion = mutableStateOf(0)
+    val topBarHeightPx = mutableStateOf(0)
     val hasBackgroundImage = mutableStateOf(false)
     val commaHost: BackdropBlurLayout? get() = host
     private var glassBar: GlassTabBar? = null
@@ -571,7 +596,10 @@ class PanelController(
 
     fun topBarBlur(): Float = UiPrefs.topBarBlur(activity)
     fun setTopBarBlur(value: Float) {
-        UiPrefs.setTopBarBlur(activity, value.coerceIn(0f, 1f))
+        val clamped = value.coerceIn(0f, 1f)
+        UiPrefs.setTopBarBlur(activity, clamped)
+        host?.topBlurRadiusPx = UiPrefs.blurToPx(clamped, activity.resources.displayMetrics.density)
+        host?.invalidate()
         revision.value++
     }
 
@@ -662,12 +690,13 @@ fun GuardApp(
 
     if (isGlassMode) {
         val solidPx = (statusTop.value * density).roundToInt()
-        val bandPx = if (topBarBlur <= 0.01f) 0 else ((statusTop.value + 96f * (0.45f + 0.55f * topBarBlur)) * density).roundToInt()
+        val measuredTopDp = if (ui.topBarHeightPx.value > 0) ui.topBarHeightPx.value / density else (statusTop.value + 112f)
+        val bandPx = if (topBarBlur <= 0.01f) 0 else ((measuredTopDp + 16f * topBarBlur) * density).roundToInt()
         LaunchedEffect(bandPx, solidPx) {
             ui.updateTopBand(bandPx, solidPx)
         }
-        LaunchedEffect(scroll.value > 4, tab) {
-            ui.setTopOverflow(scroll.value > 4)
+        LaunchedEffect(scroll.value > 2, hasBgImage, topBarBlur > 0.01f, tab) {
+            ui.setTopOverflow(scroll.value > 2 || (hasBgImage && topBarBlur > 0.01f))
         }
     }
 
@@ -676,12 +705,18 @@ fun GuardApp(
             containerColor = Color.Transparent,
             topBar = {
                 if (isGlassMode) {
-                    // Reserve identical top space for the sibling GlassTopBarOverlay so scrolling
-                    // cards start cleanly underneath the unblurred title without colliding.
-                    Spacer(Modifier.fillMaxWidth().height(statusTop + 88.dp))
+                    // Match the EXACT measured height of the sibling GlassTopBarOverlay so zero
+                    // text ever overlaps on any tab, density, or font scale.
+                    val reservedDp = if (ui.topBarHeightPx.value > 0) {
+                        (ui.topBarHeightPx.value / density).dp
+                    } else {
+                        statusTop + 112.dp
+                    }
+                    Spacer(Modifier.fillMaxWidth().height(reservedDp))
                 } else {
                     val base = topBarBlur.coerceIn(0f, 1f)
                     val scrollOffset = scroll.value
+                    val liveAlpha = if (hasBgImage && base > 0.01f) maxOf(veilAlpha, 0.85f) else veilAlpha
                     Box(Modifier.fillMaxWidth()) {
                         // In pure Miuix mode there is no BackdropBlurLayout ancestor; sample only BackgroundView.
                         AndroidView(
@@ -690,7 +725,7 @@ fun GuardApp(
                                 view.bind(
                                     source = ui.background,
                                     blur = base,
-                                    alpha = veilAlpha,
+                                    alpha = liveAlpha,
                                     scrollOffset = scrollOffset
                                 )
                             },
@@ -710,7 +745,10 @@ fun GuardApp(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .then(
+                        if (!isGlassMode && collapseTitle) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                        else Modifier
+                    )
             ) {
                 val topPad = padding.calculateTopPadding()
                 AnimatedContent(
