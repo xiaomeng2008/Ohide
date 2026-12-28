@@ -96,6 +96,7 @@ class GlassTabBar(
     private val capsuleRect = RectF()
     private val hideInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     private var currentDamping = 0.72f
+    private var currentStiffness = 395f
 
     private val maxOverhangPx: Float get() = 8f * density
     private val barScaleXSpring = SpringAnimation(this, DynamicAnimation.SCALE_X, 1f).apply {
@@ -116,13 +117,20 @@ class GlassTabBar(
         onChanged = { followLens() }
     }
 
-    /** Updates spring elasticity (damping ratio / bounce) live for BOTH the bar capsule and lens. */
+    /**
+     * Updates spring elasticity (damping ratio / bounce) live while compensating stiffness
+     * so base travel / settling speed stays uniform across 柔和 / 标准 / Q弹 (0..100%).
+     */
     fun setElasticity(value: Float) {
         val e = value.coerceIn(0f, 1f)
-        val damping = (0.96f - 0.52f * e).coerceIn(0.42f, 0.96f)
+        val (stiffness, damping) = UiPrefs.glassSpringParams(e)
+        currentStiffness = stiffness
         currentDamping = damping
+        barScaleXSpring.spring.stiffness = stiffness
         barScaleXSpring.spring.dampingRatio = damping
+        barScaleYSpring.spring.stiffness = stiffness
         barScaleYSpring.spring.dampingRatio = damping
+        barShiftXSpring.spring.stiffness = (stiffness * 0.92f).coerceAtLeast(260f)
         barShiftXSpring.spring.dampingRatio = damping
         lens.setElasticity(e)
     }
@@ -164,6 +172,7 @@ class GlassTabBar(
                                 isSelected = cur == index,
                                 widthDp = itemWidthPx.toDp(),
                                 heightDp = barHeightPx.toDp(),
+                                stiffness = currentStiffness,
                                 damping = currentDamping,
                                 onClick = { selectTab(index, animateHop = true) }
                             )
@@ -184,8 +193,7 @@ class GlassTabBar(
     private fun Int.toDp() = (this / density).dp
     private fun Float.toDp() = (this / density).dp
 
-    private fun isNight() =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private fun isNight() = UiPrefs.isDark(context)
 
     private fun itemCenter(index: Int) = itemWidthPx * index + itemWidthPx / 2f
 
@@ -412,6 +420,7 @@ class GlassTabBar(
         isSelected: Boolean,
         widthDp: Dp,
         heightDp: Dp,
+        stiffness: Float,
         damping: Float,
         onClick: () -> Unit
     ) {
@@ -420,8 +429,8 @@ class GlassTabBar(
             label = "tabTint"
         )
         val iconScale by animateFloatAsState(
-            targetValue = if (isSelected) 1.14f else 1f,
-            animationSpec = spring(dampingRatio = damping, stiffness = Spring.StiffnessMediumLow),
+            targetValue = if (isSelected) 1.12f else 1f,
+            animationSpec = spring(dampingRatio = damping, stiffness = stiffness),
             label = "glassTabScale"
         )
         Column(
@@ -445,7 +454,7 @@ class GlassTabBar(
                 imageVector = icon,
                 contentDescription = label,
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(24.dp)
                     .graphicsLayer {
                         scaleX = iconScale
                         scaleY = iconScale

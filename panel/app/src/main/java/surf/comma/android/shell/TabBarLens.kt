@@ -68,8 +68,8 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
     private val node = RenderNode("tab-bar-lens")
     private val lens = GlassLens(context, R.color.token_glass_tint_lens, shadow = SHADOW, dispersion = DISPERSION,
         highlightDp = HIGHLIGHT_DP, clearEdge = true,
-        lineShare = if (resources.configuration.isNightModeActive) LINE_SHARE_DARK else LINE_SHARE_LIGHT,
-        rimShare = if (resources.configuration.isNightModeActive) RIM_SHARE_DARK else RIM_SHARE_LIGHT,
+        lineShare = if (dev.probe.normsg.UiPrefs.isDark(context)) LINE_SHARE_DARK else LINE_SHARE_LIGHT,
+        rimShare = if (dev.probe.normsg.UiPrefs.isDark(context)) RIM_SHARE_DARK else RIM_SHARE_LIGHT,
         depthShare = RIM_REACH, sideShare = SIDE_REACH, ringShare = RING, bandShare = 1.2f, flare = FLARE, paleFringe = 0.55f, iridescence = 0.018f, innerShadow = INNER_SHADOW, inset = 0f,
         shadowReachDp = 20f, shadowDropDp = 7f)
     /** The lens's middle along the bar, as the bar lies at rest. */
@@ -98,15 +98,15 @@ internal class TabBarLens(context: Context, private val record: (Canvas) -> Unit
     private var maxOverhangPx = 8f * density
 
     /**
-     * Tunes true spring elasticity (damping ratio / bounce & overshoot) from 0 (soft, overdamped)
-     * to 1 (bouncy, underdamped), keeping response speed (stiffness) steady.
+     * Tunes true spring elasticity (damping ratio / bounce & overshoot) from 0 (soft) to 1 (bouncy),
+     * compensating stiffness inversely so base travel speed stays consistent across presets.
      */
     fun setElasticity(value: Float) {
         val e = value.coerceIn(0f, 1f)
-        val damping = (0.96f - 0.52f * e).coerceIn(0.42f, 0.96f)
-        move.use(DesignMotion.SpringToken(FOLLOW.stiffness, damping))
-        rise.use(DesignMotion.SpringToken(RISE.stiffness, (damping + 0.06f).coerceAtMost(0.98f)))
-        jelly.use(DesignMotion.SpringToken(JELLY.stiffness, (damping - 0.08f).coerceAtLeast(0.36f)))
+        val (stiffness, damping) = dev.probe.normsg.UiPrefs.glassSpringParams(e)
+        move.use(DesignMotion.SpringToken(stiffness, damping))
+        rise.use(DesignMotion.SpringToken(RISE.stiffness * (stiffness / 395f), (damping + 0.06f).coerceAtMost(0.98f)))
+        jelly.use(DesignMotion.SpringToken(JELLY.stiffness * (stiffness / 395f), (damping - 0.08f).coerceAtLeast(0.36f)))
     }
 
     /** Controlled left/right protrusion bound past the capsule edge. */

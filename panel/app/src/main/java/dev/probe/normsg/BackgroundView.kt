@@ -24,8 +24,10 @@ class BackgroundView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
-            scrim.color = value
-            scrim.alpha = (SCRIM_ALPHA * 255).toInt()
+            val isDark = dev.probe.normsg.UiPrefs.isDark(context)
+            // Keep wallpaper clearly visible in dark mode (0.36 charcoal veil instead of heavy 0.55 black veil).
+            scrim.color = if (isDark) Color.rgb(16, 18, 22) else value
+            scrim.alpha = ((if (isDark) DARK_SCRIM_ALPHA else LIGHT_SCRIM_ALPHA) * 255).toInt()
             snapshotVersion++
             cachedSnapshot = null
             invalidate()
@@ -124,7 +126,8 @@ class BackgroundView(context: Context) : View(context) {
     }
 
     private companion object {
-        /** How much of the page colour lies over a picture: enough to read by, little enough to see it. */
-        const val SCRIM_ALPHA = 0.55f
+        /** Light/dark veil alpha over custom wallpaper: enough contrast for text, rich visibility in dark mode. */
+        const val LIGHT_SCRIM_ALPHA = 0.50f
+        const val DARK_SCRIM_ALPHA = 0.34f
     }
 }

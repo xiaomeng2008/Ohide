@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
 
         background = BackgroundView(this).apply {
             // Set theme-matched pageColor synchronously before first draw to eliminate recreate() flash.
-            pageColor = if (dark) AndroidColor.BLACK else AndroidColor.rgb(247, 247, 247)
+            pageColor = if (dark) AndroidColor.rgb(16, 18, 22) else AndroidColor.rgb(247, 247, 247)
         }
         val commaHost = if (isGlassMode) {
             BackdropBlurLayout(this).apply {
@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.9f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -353,7 +353,7 @@ class MainActivity : ComponentActivity() {
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.9f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -366,7 +366,7 @@ class MainActivity : ComponentActivity() {
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.9f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -390,7 +390,7 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.9f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity() {
                 path(
                     fill = SolidColor(Color.Black),
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 1.2f,
+                    strokeLineWidth = 1.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -450,7 +450,7 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.8f,
+                    strokeLineWidth = 2.6f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round
                 ) {
@@ -705,11 +705,11 @@ fun GuardApp(
         SideEffect {
             ui.topCollapseProgress.value = collapseProgress
         }
-        val solidPx = (statusTop.value * density).roundToInt()
+        val solidPx = ((statusTop.value + 54f * collapseProgress) * density).roundToInt()
         val expandedTopDp = if (ui.topBarHeightPx.value > 0) ui.topBarHeightPx.value / density else (statusTop.value + 112f)
-        val compactTopDp = statusTop.value + 64f
+        val compactTopDp = statusTop.value + 84f
         val liveTopDp = expandedTopDp + (compactTopDp - expandedTopDp) * collapseProgress
-        val bandPx = if (topBarBlur <= 0.01f) 0 else ((liveTopDp + 24f * topBarBlur) * density).roundToInt()
+        val bandPx = if (topBarBlur <= 0.01f) 0 else ((liveTopDp + 26f * topBarBlur) * density).roundToInt()
         LaunchedEffect(bandPx, solidPx) {
             ui.updateTopBand(bandPx, solidPx)
         }
@@ -1341,13 +1341,27 @@ private fun SettingsScreen(
     val elasticity = remember(rev) { ui.glassElasticity() }
     val glassCards = remember(rev) { ui.glassCards() }
     val buttonGlow = remember(rev) { ui.buttonGlow() }
-    val collapse = remember(rev) { ui.collapseTitle() }
     val hideBar = remember(rev) { ui.hideBar() }
     val bgScale = remember(rev) { ui.bgScale() }
     val bgOffsetX = remember(rev) { ui.bgOffsetX() }
     val bgOffsetY = remember(rev) { ui.bgOffsetY() }
     val hasImage by ui.hasBackgroundImage
     var useImage by remember(rev) { mutableStateOf(UiPrefs.useBgImage(ctx)) }
+    var editingPercent by remember { mutableStateOf<PercentEditTarget?>(null) }
+
+    editingPercent?.let { target ->
+        PercentInputDialog(
+            title = target.title,
+            currentPercent = target.currentPercent,
+            minPercent = target.minPercent,
+            maxPercent = target.maxPercent,
+            onDismiss = { editingPercent = null },
+            onConfirm = { pct ->
+                target.onConfirm(pct.coerceIn(target.minPercent, target.maxPercent))
+                editingPercent = null
+            }
+        )
+    }
 
     Column(
         Modifier
@@ -1374,7 +1388,7 @@ private fun SettingsScreen(
             RowDivider()
             SwitchRow(
                 title = "控件泛光效果",
-                summary = "为操作按钮与滑块轨道增加柔和主题色外泛光，不影响开关圆钮。",
+                summary = "为开启状态的开关、操作按钮与滑块轨道增加柔和主题色外泛光。",
                 checked = buttonGlow,
                 onChange = { ui.setButtonGlow(it) }
             )
@@ -1382,12 +1396,11 @@ private fun SettingsScreen(
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("玻璃模糊程度", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Text(
-                        "${(blur * 100).roundToInt()}%",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+                    PercentBadge(percent = (blur * 100).roundToInt()) {
+                        editingPercent = PercentEditTarget("玻璃模糊程度", (blur * 100).roundToInt(), 0, 100) {
+                            ui.setBlur(it / 100f)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 GlowSlider(
@@ -1401,12 +1414,11 @@ private fun SettingsScreen(
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("顶栏模糊", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Text(
-                        "${(topBarBlur * 100).roundToInt()}%",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+                    PercentBadge(percent = (topBarBlur * 100).roundToInt()) {
+                        editingPercent = PercentEditTarget("顶栏模糊", (topBarBlur * 100).roundToInt(), 0, 100) {
+                            ui.setTopBarBlur(it / 100f)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 GlowSlider(
@@ -1420,20 +1432,19 @@ private fun SettingsScreen(
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("底栏与透镜弹性", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text("玻璃弹性", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "仅调整回弹幅度（阻尼），保持响应速度一致。",
+                            "统一作用于底栏、玻璃卡片与透镜，仅调整回弹幅度并保持响应速度一致。",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
-                    Text(
-                        "${(elasticity * 100).roundToInt()}%",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+                    PercentBadge(percent = (elasticity * 100).roundToInt()) {
+                        editingPercent = PercentEditTarget("玻璃弹性", (elasticity * 100).roundToInt(), 0, 100) {
+                            ui.setGlassElasticity(it / 100f)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1509,7 +1520,11 @@ private fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("左右位置", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("${(bgOffsetX * 100).roundToInt()}%", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        PercentBadge(percent = (bgOffsetX * 100).roundToInt(), fontSizeSp = 13f) {
+                            editingPercent = PercentEditTarget("左右位置", (bgOffsetX * 100).roundToInt(), -100, 100) {
+                                ui.setBgOffsetX(it / 100f)
+                            }
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     GlowSlider(
@@ -1521,7 +1536,11 @@ private fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("上下位置", fontSize = 13.sp, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("${(bgOffsetY * 100).roundToInt()}%", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        PercentBadge(percent = (bgOffsetY * 100).roundToInt(), fontSizeSp = 13f) {
+                            editingPercent = PercentEditTarget("上下位置", (bgOffsetY * 100).roundToInt(), -100, 100) {
+                                ui.setBgOffsetY(it / 100f)
+                            }
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     GlowSlider(
@@ -1537,13 +1556,6 @@ private fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         SectionTitle("交互")
         PanelCard(hasBgImage) {
-            SwitchRow(
-                title = "下滑收起标题",
-                summary = "页面向上滚动时，顶部的大标题收成一行小标题。",
-                checked = collapse,
-                onChange = { ui.setCollapseTitle(it) }
-            )
-            RowDivider()
             SwitchRow(
                 title = "上滑收起底栏",
                 summary = "页面向上滚动时底栏跟着滑走，向下滚动或回到顶部再出现。",
@@ -1632,6 +1644,23 @@ private fun PanelCard(
     val cardShape = RoundedCornerShape(24.dp)
 
     if (realCommaGlass) {
+        val elasticity = remember(rev) { ui.glassElasticity() }
+        val (cardStiffness, cardDamping) = remember(elasticity) { UiPrefs.glassSpringParams(elasticity) }
+        var prevScroll by remember { mutableIntStateOf(scrollOffset) }
+        val deltaTarget = ((scrollOffset - prevScroll) * 0.08f).coerceIn(-6f, 6f)
+        LaunchedEffect(scrollOffset) {
+            prevScroll = scrollOffset
+        }
+        val microShiftY by animateFloatAsState(
+            targetValue = deltaTarget,
+            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            label = "cardMicroShiftY"
+        )
+        val microScale by animateFloatAsState(
+            targetValue = 1f + (kotlin.math.abs(deltaTarget) / 6f) * 0.006f,
+            animationSpec = spring(dampingRatio = cardDamping, stiffness = cardStiffness),
+            label = "cardMicroScale"
+        )
         val tintColor = MiuixTheme.colorScheme.surfaceContainer
             .copy(alpha = if (hasBgImage) 0.42f else 0.56f)
             .toArgb()
@@ -1640,6 +1669,11 @@ private fun PanelCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = -microShiftY
+                    scaleX = microScale
+                    scaleY = microScale
+                }
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInWindow()
                     winX = pos.x
@@ -1929,6 +1963,10 @@ private fun SwitchRow(
     onChange: (Boolean) -> Unit,
     scope: String? = null
 ) {
+    val ui = LocalPanelController.current
+    val rev = ui.revision.value
+    val glow = remember(rev) { ui.buttonGlow() } && checked
+    val glowTint = MiuixTheme.colorScheme.primary
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1949,6 +1987,102 @@ private fun SwitchRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = { onChange(it) })
+        Box(contentAlignment = Alignment.Center) {
+            if (glow) {
+                // Soft unbounded Gaussian outer glow around every ON switch track (native white thumb untouched).
+                Box(
+                    modifier = Modifier
+                        .width(50.dp)
+                        .height(28.dp)
+                        .blur(12.dp, BlurredEdgeTreatment.Unbounded)
+                        .background(glowTint.copy(alpha = 0.45f), RoundedCornerShape(50))
+                )
+            }
+            Switch(checked = checked, onCheckedChange = { onChange(it) })
+        }
+    }
+}
+
+private data class PercentEditTarget(
+    val title: String,
+    val currentPercent: Int,
+    val minPercent: Int,
+    val maxPercent: Int,
+    val onConfirm: (Int) -> Unit
+)
+
+@Composable
+private fun PercentBadge(
+    percent: Int,
+    fontSizeSp: Float = 14f,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "$percent%",
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun PercentInputDialog(
+    title: String,
+    currentPercent: Int,
+    minPercent: Int,
+    maxPercent: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    var text by remember(title, currentPercent) { mutableStateOf(currentPercent.toString()) }
+    val show = remember { mutableStateOf(true) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            cornerRadius = 24.dp,
+            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+            insideMargin = PaddingValues(20.dp)
+        ) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "请输入 $minPercent ~ $maxPercent 之间的数值",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+            Spacer(Modifier.height(14.dp))
+            TextField(
+                value = text,
+                onValueChange = { raw ->
+                    text = raw.filter { it.isDigit() || (minPercent < 0 && it == '-') }.take(4)
+                },
+                singleLine = true,
+                label = "百分比 (%)",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+            ) {
+                ActionButton(text = "取消", subtle = true, onClick = onDismiss)
+                ActionButton(text = "确定", onClick = {
+                    val parsed = text.toIntOrNull()
+                    if (parsed != null) {
+                        onConfirm(parsed.coerceIn(minPercent, maxPercent))
+                    } else {
+                        onDismiss()
+                    }
+                })
+            }
+        }
     }
 }

@@ -218,11 +218,11 @@ internal class GlassLayers(private val density: Float) {
 
         // Pack fill and edge beside half (top-right quadrant), and panel-only blurs (low, high, glow) below.
         // Because half is W/2 x H/2 and each blur cell is W/4 x H/4 (glow W/8 x H/8), all 6 fit within W x H.
-        val s = GlassOptics.blurScale.coerceIn(0f, 2f)
+        val s = GlassOptics.blurScale.coerceIn(0f, 1.65f)
         val rightCol = halfWidth + GAP
-        place(fill, 0, fillCell, rightCol, 0, cellWidth, cellHeight, GlassOptics.FILL_SIGMA_DP * s, GlassOptics.CELL)
+        place(fill, 0, fillCell, rightCol, 0, cellWidth, cellHeight, (GlassOptics.FILL_SIGMA_DP * s).coerceAtMost(22f), GlassOptics.CELL)
         val edgeTop = cellHeight + GAP
-        place(edge, 4, edgeCell, rightCol, edgeTop, cellWidth, cellHeight, GlassOptics.EDGE_SIGMA_DP * s, GlassOptics.CELL)
+        place(edge, 4, edgeCell, rightCol, edgeTop, cellWidth, cellHeight, (GlassOptics.EDGE_SIGMA_DP * s).coerceAtMost(8f), GlassOptics.CELL)
 
         var cellsMaxRight = rightCol + cellWidth
         var cellsMaxBottom = max(halfHeight, edgeTop + cellHeight)

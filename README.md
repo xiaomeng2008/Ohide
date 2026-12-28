@@ -5,12 +5,12 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.10 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.11 (14) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.10>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.11>
 
-## v1.3.10 闪退修复
+## v1.3.11 闪退修复
 
 - **修复 `v1.3.5` 滚动/切页闪退**：`TopBarBlurView` 此前作为 `BackdropBlurLayout` 子视图调用 `commaHost.draw(rec)`，触发 `content.beginRecording()` 嵌套调用并损坏 HWUI `DisplayListCanvas`。现已：
   - 在液态玻璃模式下将 `TopAppBar` 移至独立的同级 `GlassTopBarOverlay`，并由 `BackdropBlurLayout.setTopBand()`（`drawTopTint = false`）输出纯渐进模糊，**零叠色、零嵌套录制、零闪退**；
@@ -117,8 +117,18 @@ Zygisk 属性桥接模块：把 `zygisk/module/` 下全部内容作为 zip 根�
 - 第三方组件许可证与声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[CREDITS.md](CREDITS.md) 和 `LICENSES/`。
 - 液态玻璃渲染核心来自 **AFK-surf/Comma**（**AGPL-3.0-only**）；对应源码已包含在 `panel/app/src/main/java/surf/comma/`。
 
-### v1.3.10 (18)
+### v1.3.11 (18)
 - 色散与折射强度回退至 v1.3.8 参数，消除高对比度线条边缘过强彩边。
 - 修复纵向越位回弹时卡片背景卡帧问题：由 Compose onGloballyPositioned 实时传递窗口坐标。
 - 修复页面从底部回到顶部时的抖动：锁定展开态顶栏预留高度，并将顶栏折叠动画改为纯 GPU graphicsLayer 缩放与透明度变换。
 - 修复底栏上滑收起/恢复时的胶囊与图标错位，每帧同步浮动玻璃组坐标与透明度。
+
+
+### v1.3.11 (19)
+- 启用 R8 代码混淆与资源压缩（保留全部 Xposed / DexKit / Comma 入口），APK 体积从 37.4 MB 降至 4.17 MB（-88.9%）。
+- 修复模糊曲线 50% > 100% 的非线性问题，改为严格单调曲线并限制 ill/edge 采样上限。
+- 百分比数值支持点击弹窗直接输入，自动钳制到有效范围。
+- 泛光效果覆盖全部开启态开关、按钮与滑块，保持柔和无界高斯模糊外泛光。
+- 弹性与响应速度解耦并统一改名为「玻璃弹性」，同时为玻璃卡片加入轻微跟手微动。
+- 顶栏收起改为常开并移除对应开关；底栏 4 个图标在不改形状的前提下统一线宽与视觉大小。
+- 修复深色模式壁纸与玻璃适配，扩展顶栏渐进模糊覆盖折叠标题区。

@@ -72,8 +72,7 @@ class GlassCardView(context: Context) : View(context) {
         setWillNotDraw(false)
     }
 
-    private fun isNight(): Boolean =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private fun isNight(): Boolean = dev.probe.normsg.UiPrefs.isDark(context)
 
     fun bind(
         source: View,
@@ -146,11 +145,11 @@ class GlassCardView(context: Context) : View(context) {
         val glass = sheet ?: GlassSheet(context).also { sheet = it }
         glass.setShapes(GlassShape(Rect(shapeBounds), cornerRadiusPx), null, 0, 0, 0f)
         glass.setLayers(w, h, layers)
-        // Keep optical veil light & luminous (real frost comes from GlassLayers sigmaDp, not a milky curtain).
+        // Keep optical veil gently monotonic (real frost comes from GlassLayers sigmaDp).
         val dynamicVeil = if (night) {
-            (0.03f + blurStrength * 0.14f).coerceIn(0.02f, 0.20f)
+            (0.03f + blurStrength * 0.16f).coerceIn(0.02f, 0.22f)
         } else {
-            (0.06f + blurStrength * 0.28f).coerceIn(0.04f, 0.36f)
+            (0.05f + blurStrength * 0.24f).coerceIn(0.04f, 0.30f)
         }
         glass.setPressVeil(dynamicVeil)
         glass.outputClip(outputClip)
