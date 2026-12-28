@@ -81,6 +81,9 @@ class BackdropBlurLayout @JvmOverloads constructor(
             rebuild()
         }
 
+    /** Whether the top progressive blur band paints a solid page-colour tint over itself. */
+    var drawTopTint: Boolean = true
+
     private val pageColor = ContextCompat.getColor(context, R.color.token_bg_primary)
     private val desaturate = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(BLUR_SATURATION) })
     private val top = Band(fromTop = true)
@@ -291,7 +294,7 @@ class BackdropBlurLayout @JvmOverloads constructor(
     }
 
     private fun drawTints(canvas: Canvas) {
-        top.drawTint(canvas)
+        if (drawTopTint) top.drawTint(canvas)
         bottom.drawTint(canvas)
     }
 

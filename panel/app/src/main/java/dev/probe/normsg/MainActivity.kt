@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         val commaHost = if (isGlassMode) {
             BackdropBlurLayout(this).apply {
                 mode = BackdropBlurLayout.Mode.GLASS
+                drawTopTint = false
                 blurRadiusPx = UiPrefs.blurRadiusPx(this@MainActivity)
             }
         } else {
@@ -208,6 +209,26 @@ class MainActivity : ComponentActivity() {
             root.addView(
                 commaHost,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+            // Pure unblurred TopAppBar chrome sits above commaHost so commaHost's progressive top
+            // blur (drawTopTint = false) blurs BOTH wallpaper and scrolling cards underneath with
+            // zero nested RenderNode.beginRecording() and zero tinted dark/grey overlay!
+            val topBarOverlay = ComposeView(this).apply {
+                setContent {
+                    CompositionLocalProvider(LocalPanelController provides controller) {
+                        MiuixTheme(controller = theme) {
+                            GlassTopBarOverlay(tab = tab.value)
+                        }
+                    }
+                }
+            }
+            root.addView(
+                topBarOverlay,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP
+                )
             )
             root.addView(
                 bar,
@@ -465,6 +486,11 @@ class PanelController(
         host?.invalidate()
     }
 
+    fun updateTopBand(heightPx: Int, solidPx: Int) {
+        host?.setTopBand(heightPx, solidPx)
+        host?.invalidate()
+    }
+
     fun theme(): ColorSchemeMode = UiPrefs.theme(activity)
 
     fun setTheme(mode: ColorSchemeMode) {
@@ -630,35 +656,54 @@ fun GuardApp(
         label = "topBarGradientAlpha"
     )
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = LocalContext.current.resources.displayMetrics.density
     val listBottom = navBottom + 104.dp
+
+    if (isGlassMode) {
+        val solidPx = (statusTop.value * density).roundToInt()
+        val bandPx = if (topBarBlur <= 0.01f) 0 else ((statusTop.value + 96f * (0.45f + 0.55f * topBarBlur)) * density).roundToInt()
+        LaunchedEffect(bandPx, solidPx) {
+            ui.updateTopBand(bandPx, solidPx)
+        }
+        LaunchedEffect(scroll.value > 4, tab) {
+            ui.setTopOverflow(scroll.value > 4)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                val base = topBarBlur.coerceIn(0f, 1f)
-                val scrollOffset = scroll.value
-                Box(Modifier.fillMaxWidth()) {
-                    // Pure top-strong -> bottom-fade progressive blur ONLY (zero tinted color overlay).
-                    AndroidView(
-                        factory = { ctx -> TopBarBlurView(ctx) },
-                        update = { view ->
-                            view.bind(
-                                source = ui.commaHost ?: ui.background,
-                                blur = base,
-                                alpha = veilAlpha,
-                                scrollOffset = scrollOffset
-                            )
-                        },
-                        modifier = Modifier.matchParentSize()
-                    )
-                    TopAppBar(
-                        color = Color.Transparent,
-                        title = TAB_TITLES[tab],
-                        largeTitle = TAB_TITLES[tab],
-                        subtitle = TAB_SUBS[tab],
-                        scrollBehavior = if (collapseTitle) scrollBehavior else null
-                    )
+                if (isGlassMode) {
+                    // Reserve identical top space for the sibling GlassTopBarOverlay so scrolling
+                    // cards start cleanly underneath the unblurred title without colliding.
+                    Spacer(Modifier.fillMaxWidth().height(statusTop + 88.dp))
+                } else {
+                    val base = topBarBlur.coerceIn(0f, 1f)
+                    val scrollOffset = scroll.value
+                    Box(Modifier.fillMaxWidth()) {
+                        // In pure Miuix mode there is no BackdropBlurLayout ancestor; sample only BackgroundView.
+                        AndroidView(
+                            factory = { ctx -> TopBarBlurView(ctx) },
+                            update = { view ->
+                                view.bind(
+                                    source = ui.background,
+                                    blur = base,
+                                    alpha = veilAlpha,
+                                    scrollOffset = scrollOffset
+                                )
+                            },
+                            modifier = Modifier.matchParentSize()
+                        )
+                        TopAppBar(
+                            color = Color.Transparent,
+                            title = TAB_TITLES[tab],
+                            largeTitle = TAB_TITLES[tab],
+                            subtitle = TAB_SUBS[tab],
+                            scrollBehavior = if (collapseTitle) scrollBehavior else null
+                        )
+                    }
                 }
             }
         ) { padding ->
@@ -713,6 +758,16 @@ fun GuardApp(
             }
         }
     }
+}
+
+@Composable
+private fun GlassTopBarOverlay(tab: Int) {
+    TopAppBar(
+        color = Color.Transparent,
+        title = TAB_TITLES[tab],
+        largeTitle = TAB_TITLES[tab],
+        subtitle = TAB_SUBS[tab]
+    )
 }
 
 @Composable

@@ -93,6 +93,12 @@ class TopBarBlurView(context: Context) : View(context) {
         ) {
             return
         }
+        // Never draw an ancestor into our own RenderNode (prevents nested beginRecording HWUI crash).
+        var p = parent
+        while (p != null) {
+            if (p === src) return
+            p = p.parent
+        }
 
         if (dirty || !blurNode.hasDisplayList()) {
             inSample = true
