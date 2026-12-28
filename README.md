@@ -5,10 +5,19 @@
 
 | 组件 | 版本/标识 | 说明 |
 |---|---|---|
-| LSPosed APK | `dev.probe.normsg`，v1.3.4 (12) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
+| LSPosed APK | `dev.probe.normsg`，v1.3.5 (13) | Miuix 优先 + 可选 `AFK-surf/Comma` 液态玻璃，纯图标 4 Tab |
 | Zygisk 模块 | `normsg_guard_zygisk`（纯脚本） | 仅把面板开关转发为 `debug.normsg.*`，无原生 Hook / WebUI |
 
-发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.4>
+发布页：<https://github.com/xiaomeng2008/Ohide/releases/tag/v1.3.5>
+
+## v1.3.5 界面与交互更新
+
+- **隐藏开关与黑名单迁回「首页」**：将总开关、默认关闭的「自动拉黑隐藏」、6 个目标组件开关与黑名单管理移至「首页」，「诊断」专注运行状态（10 项指标）与已捕获风险包记录。
+- **修复「关于」页横竖排换行**：功能概览 改为两行堆叠 StackedInfoRow；InfoRow / StatusRow 左侧标签固定单行不挤压，杜绝中文单字竖排。
+- **顶栏纯渐变模糊（去叠色）**：新增 TopBarBlurView，移除深/灰着色遮罩，直接对底层内容做 GPU 高斯模糊并叠加垂直 DST_IN 透明度遮罩（1.0 -> 0.0），自带重入保护。
+- **卡片实时折射与通透**：GlassCardView 直接复用与 GlassTabBar 同源的 GlassLayers + GlassSheet AGSL 折射与明暗曲线，仅采样 BackgroundView 避免递归，绑定 scrollOffset 与 gVersion 实时更新。
+- **底栏收起/展开消除闪帧**：GlassTabBar 隐藏时先取消冲突动画、位移至 height + margin + 40dp、动画结束置 INVISIBLE 并在不可见帧跳过绘制；滚动迟滞阈值提高至 12px。
+- **全控件无界高斯外泛光覆盖**：为全部 6 个 GlowSlider、全部 ActionButton（含 subtle 次要按钮：添加/移除/刷新状态/刷新/清空记录/拉黑/选择图片/移除图片/重置）以及选中态 ChoiceChip 覆盖无界高斯外泛光；原生 Miuix Switch 圆钮保持纯白实心。
 
 ## v1.3.4 界面与交互更新
 

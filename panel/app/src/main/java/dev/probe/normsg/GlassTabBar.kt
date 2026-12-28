@@ -283,6 +283,7 @@ class GlassTabBar(
     }
 
     override fun draw(canvas: Canvas) {
+        if (visibility != VISIBLE || alpha <= 0.01f) return
         if (width > 0 && height > 0) {
             if (capsulePath.isEmpty) {
                 capsuleRect.set(0f, 0f, width.toFloat(), height.toFloat())
@@ -357,21 +358,28 @@ class GlassTabBar(
         if (hidden == value) return
         hidden = value
         val margin = (layoutParams as? MarginLayoutParams)?.bottomMargin ?: 0
-        val targetY = if (value) (height + margin + (24f * density)).toFloat() else 0f
+        val targetY = if (value) (height + margin + (40f * density)) else 0f
         val targetAlpha = if (value) 0f else 1f
+        animate().cancel()
         if (value) {
             pressing = false
             lens.dismiss()
         } else {
-            // Keep capsule geometry valid BEFORE sliding back in so icons + capsule move as one unit
-            frost()
+            if (visibility != VISIBLE) visibility = VISIBLE
+            if (capsulePath.isEmpty || width == 0) {
+                frost()
+            }
         }
-        animate().cancel()
         animate()
             .translationY(targetY)
             .alpha(targetAlpha)
             .setInterpolator(hideInterpolator)
             .setDuration(240L)
+            .withEndAction {
+                if (hidden) {
+                    visibility = INVISIBLE
+                }
+            }
             .start()
     }
 

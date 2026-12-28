@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,6 +79,7 @@ import androidx.core.view.WindowInsetsCompat
 import surf.comma.android.ui.widget.BackdropBlurLayout
 import surf.comma.android.ui.widget.GlassCardView
 import surf.comma.android.ui.widget.LiquidGlass
+import surf.comma.android.ui.widget.TopBarBlurView
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.GridView
@@ -442,7 +444,9 @@ class PanelController(
     private val pickImage: () -> Unit
 ) {
     val revision = mutableStateOf(0)
+    val bgVersion = mutableStateOf(0)
     val hasBackgroundImage = mutableStateOf(false)
+    val commaHost: BackdropBlurLayout? get() = host
     private var glassBar: GlassTabBar? = null
 
     fun attachBar(bar: GlassTabBar) {
@@ -496,6 +500,7 @@ class PanelController(
             offsetX = UiPrefs.bgOffsetX(activity),
             offsetY = UiPrefs.bgOffsetY(activity)
         )
+        bgVersion.value++
         host?.invalidate()
     }
 
@@ -570,7 +575,7 @@ class PanelController(
 }
 
 private val TAB_TITLES = listOf("Ohide", "诊断", "设置", "关于")
-private val TAB_SUBS = listOf("风险拦截 · 手机管家", "状态 · 隐藏 · 黑名单", "外观 · 交互", "模块与开源信息")
+private val TAB_SUBS = listOf("风险拦截 · 隐藏 · 黑名单", "运行状态 · 已捕获记录", "外观 · 交互", "模块与开源信息")
 
 private val LocalScrollOffset = compositionLocalOf { 0 }
 
@@ -606,8 +611,8 @@ fun GuardApp(
         }
         var last = scroll.value
         snapshotFlow { scroll.value }.collect { value ->
-            if (value > last + 6) ui.setBarHidden(true)
-            else if (value < last - 6 || value <= 0) ui.setBarHidden(false)
+            if (value > last + 12) ui.setBarHidden(true)
+            else if (value < last - 12 || value <= 0) ui.setBarHidden(false)
             last = value
         }
     }
@@ -632,27 +637,20 @@ fun GuardApp(
             containerColor = Color.Transparent,
             topBar = {
                 val base = topBarBlur.coerceIn(0f, 1f)
-                // Always keep a readable top-strong frosted gradient when scrolled so title/subtitle
-                // NEVER collides with scrolling card text underneath (v1.3.3 collision fix).
-                val peak = ((if (hasBgImage) 0.78f else 0.90f) + (if (hasBgImage) 0.22f else 0.10f) * base).coerceIn(0f, 1f)
-                val mid = ((if (hasBgImage) 0.56f else 0.70f) + (if (hasBgImage) 0.26f else 0.22f) * base).coerceIn(0f, 1f)
-                val low = ((if (hasBgImage) 0.20f else 0.28f) + (if (hasBgImage) 0.22f else 0.18f) * base).coerceIn(0f, 1f)
-                val effectiveAlpha = (veilAlpha * (0.35f + 0.65f * base)).coerceIn(0f, 1f)
-                val blurDp = (base * 18f * veilAlpha).dp
+                val scrollOffset = scroll.value
                 Box(Modifier.fillMaxWidth()) {
-                    // Blurred wallpaper/backdrop scrim under the top bar (pure frosted gradient, zero seam)
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .then(if (blurDp > 0.5.dp) Modifier.blur(blurDp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to surface.copy(alpha = peak * effectiveAlpha),
-                                    0.55f to surface.copy(alpha = mid * effectiveAlpha),
-                                    0.85f to surface.copy(alpha = low * effectiveAlpha),
-                                    1.0f to Color.Transparent
-                                )
+                    // Pure top-strong -> bottom-fade progressive blur ONLY (zero tinted color overlay).
+                    AndroidView(
+                        factory = { ctx -> TopBarBlurView(ctx) },
+                        update = { view ->
+                            view.bind(
+                                source = ui.commaHost ?: ui.background,
+                                blur = base,
+                                alpha = veilAlpha,
+                                scrollOffset = scrollOffset
                             )
+                        },
+                        modifier = Modifier.matchParentSize()
                     )
                     TopAppBar(
                         color = Color.Transparent,
@@ -853,6 +851,24 @@ private fun HomeScreen(
     var pmInstall by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_INSTALL_RISK, true)) }
     var pmFamily by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true)) }
 
+    var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
+    var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
+    var tgtPm by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_PM, true)) }
+    var tgtFg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_FG, true)) }
+    var tgtSg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SG, true)) }
+    var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
+    var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
+    var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
+
+    var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
+    var newPkg by remember { mutableStateOf("") }
+
+    fun reloadBlacklist() {
+        blacklist = CapturedRiskStore.getBlacklist(ctx)
+    }
+
+    LaunchedEffect(Unit) { reloadBlacklist() }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -927,8 +943,90 @@ private fun HomeScreen(
             )
         }
 
+        Spacer(Modifier.height(20.dp))
+        SectionTitle("应用隐藏 · 目标组件开关")
+        PanelCard(hasBgImage) {
+            SwitchRow(
+                title = "启用包名过滤",
+                summary = "总开关；对勾选的系统组件隐藏黑名单内的应用（系统包与自身始终受保护）。",
+                checked = hideEnabled,
+                onChange = { hideEnabled = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_ENABLED, it) }
+            )
+            RowDivider()
+            SwitchRow(
+                title = "自动拉黑隐藏",
+                summary = "默认关闭。开启后将新捕获的非系统风险包自动加入黑名单。",
+                checked = autoAdd,
+                onChange = { autoAdd = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_AUTO_ADD, it) }
+            )
+            RowDivider()
+            SwitchRow("手机管家", "com.coloros.phonemanager", tgtPm, { tgtPm = it; Settings.set(ctx, Settings.KEY_TARGET_PM, it) })
+            RowDivider()
+            SwitchRow("家庭守护", "com.coloros.familyguard", tgtFg, { tgtFg = it; Settings.set(ctx, Settings.KEY_TARGET_FG, it) })
+            RowDivider()
+            SwitchRow("安全守护", "com.coloros.securityguard", tgtSg, { tgtSg = it; Settings.set(ctx, Settings.KEY_TARGET_SG, it) })
+            RowDivider()
+            SwitchRow("系统安装器", "com.android.packageinstaller", tgtInst, { tgtInst = it; Settings.set(ctx, Settings.KEY_TARGET_INSTALLER, it) })
+            RowDivider()
+            SwitchRow("远程守护", "com.coloros.remoteguardservice", tgtRg, { tgtRg = it; Settings.set(ctx, Settings.KEY_TARGET_REMOTE_GUARD, it) })
+            RowDivider()
+            SwitchRow("支付保护", "com.coloros.securepay", tgtPay, { tgtPay = it; Settings.set(ctx, Settings.KEY_TARGET_SECURE_PAY, it) })
+        }
+
+        Spacer(Modifier.height(20.dp))
+        SectionTitle("黑名单管理 (${blacklist.size})")
+        PanelCard(hasBgImage) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                TextField(
+                    value = newPkg,
+                    onValueChange = { newPkg = it },
+                    label = "输入包名（如 com.example.app）",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    ActionButton(text = "添加", onClick = {
+                        val trimmed = newPkg.trim()
+                        when {
+                            !CapturedRiskStore.isValidPackageName(trimmed) ->
+                                Toast.makeText(ctx, "包名格式不正确", Toast.LENGTH_SHORT).show()
+                            CapturedRiskStore.isProtectedPackage(ctx, trimmed, null) ->
+                                Toast.makeText(ctx, "受保护包或系统包不可隐藏", Toast.LENGTH_SHORT).show()
+                            CapturedRiskStore.addToBlacklist(ctx, trimmed) -> {
+                                newPkg = ""
+                                reloadBlacklist()
+                                Toast.makeText(ctx, "已加入黑名单", Toast.LENGTH_SHORT).show()
+                            }
+                            else -> Toast.makeText(ctx, "已在黑名单中", Toast.LENGTH_SHORT).show()
+                        }
+                    })
+                }
+            }
+            if (blacklist.isEmpty()) {
+                RowDivider()
+                InfoRow("黑名单", "空")
+            } else {
+                blacklist.forEach { pkg ->
+                    RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(pkg, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        ActionButton(text = "移除", subtle = true, onClick = {
+                            CapturedRiskStore.removeFromBlacklist(ctx, pkg)
+                            reloadBlacklist()
+                        })
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
-        HintText("开关改动后建议重启对应系统组件生效；微信隐藏请继续搭配原版 wxhelper_zygisk_hide。")
+        HintText("开关改动后建议重启对应系统组件生效；如遇异常可临时执行 setprop debug.normsg.pkghide 0 关闭包名过滤。如需临时关闭包名过滤，请执行上述应急命令。")
     }
 }
 
@@ -940,20 +1038,9 @@ private fun DiagnosticsScreen(
     hasBgImage: Boolean
 ) {
     val ctx = LocalContext.current
-    val prefs = remember { Settings.of(ctx) }
-
-    var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
-    var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
-    var tgtPm by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_PM, true)) }
-    var tgtFg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_FG, true)) }
-    var tgtSg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SG, true)) }
-    var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
-    var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
-    var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
 
     var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
     var captured by remember { mutableStateOf(CapturedRiskStore.getCaptured(ctx)) }
-    var newPkg by remember { mutableStateOf("") }
 
     var status by remember { mutableStateOf<StatusProbe.Status?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -1034,88 +1121,6 @@ private fun DiagnosticsScreen(
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("应用隐藏 · 目标组件开关")
-        PanelCard(hasBgImage) {
-            SwitchRow(
-                title = "启用包名过滤",
-                summary = "总开关；对勾选的系统组件隐藏黑名单内的应用（系统包与自身始终受保护）。",
-                checked = hideEnabled,
-                onChange = { hideEnabled = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_ENABLED, it) }
-            )
-            RowDivider()
-            SwitchRow(
-                title = "自动拉黑隐藏",
-                summary = "默认关闭。开启后将新捕获的非系统风险包自动加入黑名单。",
-                checked = autoAdd,
-                onChange = { autoAdd = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_AUTO_ADD, it) }
-            )
-            RowDivider()
-            SwitchRow("手机管家", "com.coloros.phonemanager", tgtPm, { tgtPm = it; Settings.set(ctx, Settings.KEY_TARGET_PM, it) })
-            RowDivider()
-            SwitchRow("家庭守护", "com.coloros.familyguard", tgtFg, { tgtFg = it; Settings.set(ctx, Settings.KEY_TARGET_FG, it) })
-            RowDivider()
-            SwitchRow("安全守护", "com.coloros.securityguard", tgtSg, { tgtSg = it; Settings.set(ctx, Settings.KEY_TARGET_SG, it) })
-            RowDivider()
-            SwitchRow("系统安装器", "com.android.packageinstaller", tgtInst, { tgtInst = it; Settings.set(ctx, Settings.KEY_TARGET_INSTALLER, it) })
-            RowDivider()
-            SwitchRow("远程守护", "com.coloros.remoteguardservice", tgtRg, { tgtRg = it; Settings.set(ctx, Settings.KEY_TARGET_REMOTE_GUARD, it) })
-            RowDivider()
-            SwitchRow("支付保护", "com.coloros.securepay", tgtPay, { tgtPay = it; Settings.set(ctx, Settings.KEY_TARGET_SECURE_PAY, it) })
-        }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("黑名单管理 (${blacklist.size})")
-        PanelCard(hasBgImage) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                TextField(
-                    value = newPkg,
-                    onValueChange = { newPkg = it },
-                    label = "输入包名（如 com.example.app）",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ActionButton(text = "添加", onClick = {
-                        val trimmed = newPkg.trim()
-                        when {
-                            !CapturedRiskStore.isValidPackageName(trimmed) ->
-                                Toast.makeText(ctx, "包名格式不正确", Toast.LENGTH_SHORT).show()
-                            CapturedRiskStore.isProtectedPackage(ctx, trimmed, null) ->
-                                Toast.makeText(ctx, "受保护包或系统包不可隐藏", Toast.LENGTH_SHORT).show()
-                            CapturedRiskStore.addToBlacklist(ctx, trimmed) -> {
-                                newPkg = ""
-                                reloadLists()
-                                Toast.makeText(ctx, "已加入黑名单", Toast.LENGTH_SHORT).show()
-                            }
-                            else -> Toast.makeText(ctx, "已在黑名单中", Toast.LENGTH_SHORT).show()
-                        }
-                    })
-                }
-            }
-            if (blacklist.isEmpty()) {
-                RowDivider()
-                InfoRow("黑名单", "空")
-            } else {
-                blacklist.forEach { pkg ->
-                    RowDivider()
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(pkg, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        ActionButton(text = "移除", subtle = true, onClick = {
-                            CapturedRiskStore.removeFromBlacklist(ctx, pkg)
-                            reloadLists()
-                        })
-                    }
-                }
             }
         }
 
@@ -1447,13 +1452,13 @@ private fun AboutScreen(
         Column(Modifier.fillMaxWidth()) {
             SectionTitle("功能概览")
             PanelCard(hasBgImage) {
-                InfoRow("系统安全组件", "手机管家 / 家庭守护 / 安全守护等 6 个目标")
+                StackedInfoRow("系统安全组件", "手机管家 / 家庭守护 / 安全守护等 6 个目标")
                 RowDivider()
-                InfoRow("包名隐藏与黑名单", "自定义列表、保护系统包与自身")
+                StackedInfoRow("包名隐藏与黑名单", "自定义列表、保护系统包与自身")
                 RowDivider()
-                InfoRow("风险捕获与静默", "拦截 AppRiskProvider 与反诈上报")
+                StackedInfoRow("风险捕获与静默", "拦截 AppRiskProvider 与反诈上报")
                 RowDivider()
-                InfoRow("属性桥接模块", "同步 debug.normsg.* 开关状态")
+                StackedInfoRow("属性桥接模块", "同步 debug.normsg.* 开关状态")
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -1476,6 +1481,7 @@ private fun PanelCard(
 ) {
     val ui = LocalPanelController.current
     val rev = ui.revision.value
+    val bgVersion = ui.bgVersion.value
     val useGlassCard = remember(rev) { ui.glassCards() }
     val blurStrength = remember(rev) { ui.blur() }
     val scrollOffset = LocalScrollOffset.current
@@ -1505,7 +1511,8 @@ private fun PanelCard(
                         cornerRadiusDp = 24f,
                         tint = tintColor,
                         blur = blurStrength,
-                        scrollOffset = scrollOffset
+                        scrollOffset = scrollOffset,
+                        bgVersion = bgVersion
                     )
                 },
                 modifier = Modifier.matchParentSize()
@@ -1567,14 +1574,34 @@ private fun RowLabel(text: String) {
 }
 
 @Composable
+private fun StackedInfoRow(title: String, summary: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            summary,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+    }
+}
+
+@Composable
 private fun InfoRow(key: String, value: String) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(key, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(key, fontSize = 15.sp, softWrap = false, maxLines = 1)
         Spacer(Modifier.width(12.dp))
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(
+            value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -1590,12 +1617,15 @@ private fun StatusRow(key: String, ok: Boolean, value: String) {
             color = if (ok) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         Spacer(Modifier.width(10.dp))
-        Text(key, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(key, fontSize = 15.sp, softWrap = false, maxLines = 1)
+        Spacer(Modifier.width(12.dp))
         Text(
             value,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = if (ok) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+            color = if (ok) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -1621,26 +1651,40 @@ private fun ScopeChip(text: String) {
 
 @Composable
 private fun ChoiceChip(text: String, isSelected: Boolean, onClick: () -> Unit) {
+    val ui = LocalPanelController.current
+    val rev = ui.revision.value
+    val glow = remember(rev) { ui.buttonGlow() } && isSelected
+    val glowTint = MiuixTheme.colorScheme.primary
     val bg = if (isSelected) {
         MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
     } else {
         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     }
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            fontSize = 13.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1
-        )
+    Box(contentAlignment = Alignment.Center) {
+        if (glow) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .blur(14.dp, BlurredEdgeTreatment.Unbounded)
+                    .background(glowTint.copy(alpha = 0.30f), RoundedCornerShape(50))
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(bg)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -1663,9 +1707,9 @@ private fun GlowSlider(
             Box(
                 modifier = Modifier
                     .fillMaxWidth(frac)
-                    .height(16.dp)
+                    .height(18.dp)
                     .blur(14.dp, BlurredEdgeTreatment.Unbounded)
-                    .background(glowTint.copy(alpha = 0.42f), RoundedCornerShape(50))
+                    .background(glowTint.copy(alpha = 0.45f), RoundedCornerShape(50))
             )
         }
         Slider(
@@ -1681,24 +1725,28 @@ private fun GlowSlider(
 private fun ActionButton(text: String, subtle: Boolean = false, onClick: () -> Unit) {
     val ui = LocalPanelController.current
     val rev = ui.revision.value
-    val glow = remember(rev) { ui.buttonGlow() } && !subtle
+    val glow = remember(rev) { ui.buttonGlow() }
     val bg = if (subtle) {
         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     } else {
         MiuixTheme.colorScheme.primary
     }
     val fg = if (subtle) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onPrimary
-    val glowTint = MiuixTheme.colorScheme.primary
+    val glowColor = if (subtle) {
+        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    } else {
+        MiuixTheme.colorScheme.primary.copy(alpha = 0.48f)
+    }
 
     Box(contentAlignment = Alignment.Center) {
         if (glow) {
-            // True unbounded Gaussian bloom matching the pill button silhouette
+            // True unbounded Gaussian bloom matching the pill button silhouette (all buttons)
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .offset(y = 2.dp)
                     .blur(14.dp, BlurredEdgeTreatment.Unbounded)
-                    .background(glowTint.copy(alpha = 0.48f), RoundedCornerShape(50))
+                    .background(glowColor, RoundedCornerShape(50))
             )
         }
         Box(
