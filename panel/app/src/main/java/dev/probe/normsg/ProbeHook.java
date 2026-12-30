@@ -33,6 +33,28 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     private static final String TAG = "NormsgProbe";
     private static final String PM = "com.coloros.phonemanager";
     private static final String FAMILY = "com.coloros.familyguard";
+    private static final String SECURITY_GUARD = "com.coloros.securityguard";
+    private static final String SECURITY_PERMISSION = "com.oplus.securitypermission";
+    private static final String SAFE_CENTER = "com.oplus.safecenter";
+    private static final String DIRECT_SERVICE = "com.coloros.colordirectservice";
+    private static final String MARKET = "com.heytap.market";
+    private static final String BATTERY = "com.oplus.battery";
+    private static final String DRS = "com.oplus.framework.network.drs";
+    private static final String DEEPTHINKER = "com.oplus.deepthinker";
+    private static final String METIS = "com.oplus.metis";
+    private static final String CLOUD = "com.heytap.cloud";
+    private static final String GAMES = "com.oplus.games";
+    private static final String GAME_CENTER = "com.nearme.gamecenter";
+    private static final String STATISTICS_ROM = "com.oplus.statistics.rom";
+    private static final String OLC = "com.oplus.olc";
+    private static final String MCS = "com.heytap.mcs";
+    private static final String ATHENA = "com.oplus.athena";
+    private static final String PANTANAL_UMS = "com.oplus.pantanal.ums";
+    private static final String GLEANER = "com.oplus.gleanerservice";
+    private static final String ACCESSORY = "com.heytap.accessory";
+    private static final String THIRDKIT = "com.oplus.thirdkit";
+    private static final String OCS_OPEN_CAPABILITY = "com.coloros.ocs.opencapabilityservice";
+    private static final String SUBSYS = "com.oplus.subsys";
     private static final String PROVIDER = "com.oplus.phonemanager.virusdetect.provider.AppRiskProvider";
 
     private static final int MAX_BYTES = 32;
@@ -41,6 +63,19 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         Config.load();
         Log.i(TAG, "loaded " + lp.packageName);
+        try {
+            XposedBridge.log("NormsgProbe: loaded " + lp.packageName);
+        } catch (Throwable ignore) {
+        }
+
+        if ("android".equals(lp.packageName)) {
+            try {
+                MemoryAlertBlock.installSystemServer(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "MemoryAlertBlock system_server install failed: " + t);
+            }
+            return;
+        }
 
         if (PackageHideConfig.isTarget(lp.packageName)) {
             try {
@@ -64,11 +99,149 @@ public final class ProbeHook implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 Log.e(TAG, "PhoneManagerBoost install failed: " + t);
             }
+            try {
+                MemoryAlertBlock.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "MemoryAlertBlock install failed: " + t);
+            }
         } else if (FAMILY.equals(lp.packageName)) {
             try {
                 FamilyGuardBlock.install(lp.classLoader);
             } catch (Throwable t) {
                 Log.e(TAG, "FamilyGuardBlock install failed: " + t);
+            }
+        } else if (SECURITY_GUARD.equals(lp.packageName)) {
+            try {
+                SecurityGuardBoost.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "SecurityGuardBoost install failed: " + t);
+            }
+        } else if (SECURITY_PERMISSION.equals(lp.packageName)) {
+            try {
+                SecurityPermissionBoost.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "SecurityPermissionBoost install failed: " + t);
+            }
+        } else if (SAFE_CENTER.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installSafeCenter(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "SafeCenter hook install failed: " + t);
+            }
+        } else if (DIRECT_SERVICE.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installDirectService(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "DirectService hook install failed: " + t);
+            }
+        } else if (MARKET.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installMarket(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Market hook install failed: " + t);
+            }
+        } else if (BATTERY.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installBattery(lp.classLoader);
+                MemoryAlertBlock.install(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Battery hook install failed: " + t);
+            }
+        } else if (DRS.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installDrs(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "DRS hook install failed: " + t);
+            }
+        } else if (DEEPTHINKER.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installDeepThinker(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "DeepThinker hook install failed: " + t);
+            }
+        } else if (METIS.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installMetis(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Metis hook install failed: " + t);
+            }
+        } else if (CLOUD.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installCloud(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Cloud hook install failed: " + t);
+            }
+        } else if (GAMES.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installGames(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Games hook install failed: " + t);
+            }
+        } else if (GAME_CENTER.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installGameCenter(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "GameCenter hook install failed: " + t);
+            }
+        } else if (STATISTICS_ROM.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installStatisticsRom(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "StatisticsRom hook install failed: " + t);
+            }
+        } else if (OLC.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installOlc(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "OLC hook install failed: " + t);
+            }
+        } else if (MCS.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installMcs(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "MCS hook install failed: " + t);
+            }
+        } else if (ATHENA.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installAthena(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Athena hook install failed: " + t);
+            }
+        } else if (PANTANAL_UMS.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installPantanalUms(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "PantanalUms hook install failed: " + t);
+            }
+        } else if (GLEANER.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installGleanerService(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "GleanerService hook install failed: " + t);
+            }
+        } else if (ACCESSORY.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installAccessory(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Accessory hook install failed: " + t);
+            }
+        } else if (THIRDKIT.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installThirdKit(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "ThirdKit hook install failed: " + t);
+            }
+        } else if (OCS_OPEN_CAPABILITY.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installOcsOpenCapability(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "OcsOpenCapability hook install failed: " + t);
+            }
+        } else if (SUBSYS.equals(lp.packageName)) {
+            try {
+                SystemTelemetryHooks.installSubsys(lp.classLoader);
+            } catch (Throwable t) {
+                Log.e(TAG, "Subsys hook install failed: " + t);
             }
         }
     }

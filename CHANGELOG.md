@@ -1,6 +1,13 @@
 # 更新日志
 
-本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.13`** 的主要变更。
+本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.14`** 的主要变更。
+
+## [v1.3.14] — 2026-12-30（正式版 / versionCode 22）
+- **配置同步与回退增强**：为 `ConfigProvider` 增加重试退避并补充 `XSharedPreferences` 回退机制，提升进程启动初期读取配置稳定性。
+- **风控列表过滤与提示抑制**：支持 `GrayProductProvider/riskApps` 风控列表过滤，并新增可选内存/存储提示抑制（含 `android` `id=23`/`ALERTS` 与 `battery` `StorageMonitorDialogService`）。
+- **捕获存储与权限串修复**：修复 `CapturedRiskStore` 权限字符串匹配问题，并精简默认作用域列表至 `28` 项。
+- **遥测静默与界面整理**：静默 `4` 个遥测 `JobService`，将设置开关整理为可折叠分组，并精简 `README.md`。
+- **正式版产物**：R8 精简发布包 `Ohide-v1.3.14.apk`（`4,215,655` B，约 `4.02 MB`，SHA-256 `f1a2bb01c55c406dd7ce0b2e66bfa6813bf5e05167163a7f95ab32d54777660e`）。
 
 ## [v1.3.13] — 2026-12-28（正式版 / versionCode 21）
 - **新增「卡片跟手微动」开关**：位于 `设置 → 交互`（`UiPrefs.KEY_CARD_DRAG = "ui_card_drag"`，默认开启），可随时切换卡片按住拖拽微动效果。

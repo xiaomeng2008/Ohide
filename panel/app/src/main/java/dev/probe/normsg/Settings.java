@@ -15,6 +15,7 @@ public final class Settings {
     public static final String KEY_PM_VIRUS_SAFE = "pm_virus_safe";
     public static final String KEY_PM_INSTALL_RISK = "pm_install_risk";
     public static final String KEY_PM_FAMILY_GUARD = "pm_family_guard";
+    public static final String KEY_PM_NO_MEM_ALERT = "pm_no_mem_alert";
 
     public static final String KEY_PKG_HIDE_ENABLED = "pkg_hide_enabled";
     public static final String KEY_PKG_HIDE_AUTO_ADD = "pkg_hide_auto_add";
@@ -30,8 +31,14 @@ public final class Settings {
 
     private Settings() {}
 
+    @SuppressWarnings("deprecation")
     public static SharedPreferences of(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        try {
+            // Works with LSPosed New XSharedPreferences; falls back to MODE_PRIVATE otherwise.
+            return ctx.getSharedPreferences(PREFS, Context.MODE_WORLD_READABLE);
+        } catch (Throwable ignore) {
+            return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        }
     }
 
     public static boolean get(Context ctx, String key, boolean def) {

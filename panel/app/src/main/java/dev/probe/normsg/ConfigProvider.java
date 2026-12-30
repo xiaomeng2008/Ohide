@@ -36,14 +36,14 @@ public class ConfigProvider extends ContentProvider {
             return b;
         }
         if (!METHOD_GET.equals(method)) return b;
-        android.content.SharedPreferences p =
-                getContext().getSharedPreferences(Settings.PREFS, android.content.Context.MODE_PRIVATE);
+        android.content.SharedPreferences p = Settings.of(getContext());
         b.putBoolean(Settings.KEY_PROVIDER, p.getBoolean(Settings.KEY_PROVIDER, true));
         b.putBoolean(Settings.KEY_ANTI_FRAUD, p.getBoolean(Settings.KEY_ANTI_FRAUD, true));
         b.putBoolean(Settings.KEY_PM_FULL_SCORE, p.getBoolean(Settings.KEY_PM_FULL_SCORE, true));
         b.putBoolean(Settings.KEY_PM_VIRUS_SAFE, p.getBoolean(Settings.KEY_PM_VIRUS_SAFE, true));
         b.putBoolean(Settings.KEY_PM_INSTALL_RISK, p.getBoolean(Settings.KEY_PM_INSTALL_RISK, true));
         b.putBoolean(Settings.KEY_PM_FAMILY_GUARD, p.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true));
+        b.putBoolean(Settings.KEY_PM_NO_MEM_ALERT, p.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false));
 
         b.putBoolean(Settings.KEY_PKG_HIDE_ENABLED, p.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true));
         b.putBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, p.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false));

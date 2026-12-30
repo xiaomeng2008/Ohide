@@ -26,6 +26,10 @@ final class BoostFlags {
         return bool("debug.normsg.pmfamilyguard", true);
     }
 
+    static boolean noMemAlert() {
+        return bool("debug.normsg.pmnomemalert", false);
+    }
+
     private static boolean bool(String key, boolean def) {
         try {
             if (propGet == null) {

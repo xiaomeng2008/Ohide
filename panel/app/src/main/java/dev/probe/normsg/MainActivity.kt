@@ -996,6 +996,7 @@ private fun HomeScreen(
     var pmVirus by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_VIRUS_SAFE, true)) }
     var pmInstall by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_INSTALL_RISK, true)) }
     var pmFamily by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_FAMILY_GUARD, true)) }
+    var pmNoMemAlert by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false)) }
 
     var hideEnabled by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true)) }
     var autoAdd by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false)) }
@@ -1005,6 +1006,8 @@ private fun HomeScreen(
     var tgtInst by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_INSTALLER, true)) }
     var tgtRg by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_REMOTE_GUARD, true)) }
     var tgtPay by remember { mutableStateOf(prefs.getBoolean(Settings.KEY_TARGET_SECURE_PAY, true)) }
+    var targetsExpanded by remember { mutableStateOf(false) }
+    val enabledGroups = listOf(tgtPm, tgtFg, tgtSg, tgtInst, tgtRg, tgtPay).count { it }
 
     var blacklist by remember { mutableStateOf(CapturedRiskStore.getBlacklist(ctx)) }
     var newPkg by remember { mutableStateOf("") }
@@ -1026,7 +1029,7 @@ private fun HomeScreen(
         PanelCard(hasBgImage) {
             InfoRow("模块状态", "已装载")
             RowDivider()
-            InfoRow("作用范围", "6 个系统安全组件")
+            InfoRow("作用范围", "${PackageHideConfig.TARGETS.size} 个系统组件")
             RowDivider()
             InfoRow("版本", appVersion(ctx))
             RowDivider()
@@ -1067,6 +1070,14 @@ private fun HomeScreen(
                 checked = pmFamily,
                 onChange = { pmFamily = it; Settings.set(ctx, Settings.KEY_PM_FAMILY_GUARD, it) }
             )
+            RowDivider()
+            SwitchRow(
+                title = "禁止提醒手机内存告急通知/弹窗",
+                summary = "屏蔽手机管家内的存储空间不足、运行内存占用过高与内存告急通知及弹窗（需重启手机管家生效）。",
+                scope = "管家",
+                checked = pmNoMemAlert,
+                onChange = { pmNoMemAlert = it; Settings.set(ctx, Settings.KEY_PM_NO_MEM_ALERT, it) }
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1081,9 +1092,9 @@ private fun HomeScreen(
             )
             RowDivider()
             SwitchRow(
-                title = "反诈事件静默",
-                summary = "拦截管家把可疑涉诈事件打包上报到云端。",
-                scope = "管家",
+                title = "反诈与遥测静默",
+                summary = "统一拦截手机管家及已适配系统组件（安全中心、智慧服务、统计/日志、商店/游戏、DRS 等）的涉诈与追踪上报。",
+                scope = "全局",
                 checked = afb,
                 onChange = { afb = it; Settings.set(ctx, Settings.KEY_ANTI_FRAUD, it) }
             )
@@ -1106,17 +1117,50 @@ private fun HomeScreen(
                 onChange = { autoAdd = it; Settings.set(ctx, Settings.KEY_PKG_HIDE_AUTO_ADD, it) }
             )
             RowDivider()
-            SwitchRow("手机管家", "com.coloros.phonemanager", tgtPm, { tgtPm = it; Settings.set(ctx, Settings.KEY_TARGET_PM, it) })
-            RowDivider()
-            SwitchRow("家庭守护", "com.coloros.familyguard", tgtFg, { tgtFg = it; Settings.set(ctx, Settings.KEY_TARGET_FG, it) })
-            RowDivider()
-            SwitchRow("安全守护", "com.coloros.securityguard", tgtSg, { tgtSg = it; Settings.set(ctx, Settings.KEY_TARGET_SG, it) })
-            RowDivider()
-            SwitchRow("系统安装器", "com.android.packageinstaller", tgtInst, { tgtInst = it; Settings.set(ctx, Settings.KEY_TARGET_INSTALLER, it) })
-            RowDivider()
-            SwitchRow("远程守护", "com.coloros.remoteguardservice", tgtRg, { tgtRg = it; Settings.set(ctx, Settings.KEY_TARGET_REMOTE_GUARD, it) })
-            RowDivider()
-            SwitchRow("支付保护", "com.coloros.securepay", tgtPay, { tgtPay = it; Settings.set(ctx, Settings.KEY_TARGET_SECURE_PAY, it) })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { targetsExpanded = !targetsExpanded }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "目标组件分组开关",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onBackground
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "已开启 $enabledGroups / 6 组 · 覆盖 ${PackageHideConfig.TARGETS.size} 个系统包（点击${if (targetsExpanded) "收起" else "展开"}）",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                Text(
+                    text = if (targetsExpanded) "收起 ▾" else "展开 ▸",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary
+                )
+            }
+            AnimatedVisibility(visible = targetsExpanded) {
+                Column(Modifier.fillMaxWidth()) {
+                    RowDivider()
+                    SwitchRow("手机管家与注册/电量", "phonemanager · regservice · battery", tgtPm, { tgtPm = it; Settings.set(ctx, Settings.KEY_TARGET_PM, it) })
+                    RowDivider()
+                    SwitchRow("家庭守护", "com.coloros.familyguard", tgtFg, { tgtFg = it; Settings.set(ctx, Settings.KEY_TARGET_FG, it) })
+                    RowDivider()
+                    SwitchRow("安全与遥测中枢", "securityguard · safecenter · drs · deepthinker · metis · dcs · olc · mcs · athena · cloud", tgtSg, { tgtSg = it; Settings.set(ctx, Settings.KEY_TARGET_SG, it) })
+                    RowDivider()
+                    SwitchRow("安装、商店与游戏", "packageinstaller · market · games · cosa · gamecenter", tgtInst, { tgtInst = it; Settings.set(ctx, Settings.KEY_TARGET_INSTALLER, it) })
+                    RowDivider()
+                    SwitchRow("远程守护", "com.coloros.remoteguardservice", tgtRg, { tgtRg = it; Settings.set(ctx, Settings.KEY_TARGET_REMOTE_GUARD, it) })
+                    RowDivider()
+                    SwitchRow("支付保护与 MSP", "securepay · heytap.htms", tgtPay, { tgtPay = it; Settings.set(ctx, Settings.KEY_TARGET_SECURE_PAY, it) })
+                }
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1243,6 +1287,7 @@ private fun DiagnosticsScreen(
                     line(); InfoRow("pmfullscore / pmvirus", "${s.propFullScore.ifEmpty { "-" }} / ${s.propVirusSafe.ifEmpty { "-" }}")
                     line(); InfoRow("pminstallrisk / pmfamilyguard", "${s.propInstallRisk.ifEmpty { "-" }} / ${s.propFamilyGuard.ifEmpty { "-" }}")
                     line(); InfoRow("provider / antifraud", "${s.propProvider.ifEmpty { "-" }} / ${s.propAntiFraud.ifEmpty { "-" }}")
+                    line(); InfoRow("pmnomemalert", s.propNoMemAlert.ifEmpty { "-" })
                     if (s.upstreamWxhVersion.isNotEmpty()) {
                         line(); StatusRow("原版 wxhelper_zygisk_hide", true, s.upstreamWxhVersion)
                     }

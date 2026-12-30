@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import de.robv.android.xposed.XposedBridge;
+
 /**
  * Manages captured risk package records and the user-controlled hide blacklist.
  * Compatible with ContentProvider IPC and safe against any missing/corrupt prefs.
@@ -26,8 +28,13 @@ public final class CapturedRiskStore {
 
     private static final String TAG = "NormsgProbe";
     private static final int MAX_CAPTURED = 100;
+    private static final long[] REPORT_BACKOFF_MS = {5_000L, 15_000L, 60_000L, 120_000L};
+    private static final long REPORT_WARN_THROTTLE_MS = 60_000L;
+    private static volatile long lastReportFailMs = 0L;
+    private static volatile int reportFailCount = 0;
+    private static volatile long lastReportWarnMs = 0L;
     private static final Pattern PKG_PATTERN =
-            Pattern.compile("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$");
+            Pattern.compile("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$");
 
     public static final class CapturedItem {
         public final String pkg;
@@ -46,7 +53,17 @@ public final class CapturedRiskStore {
     public static boolean isValidPackageName(String pkg) {
         if (pkg == null) return false;
         String s = pkg.trim();
-        return !s.isEmpty() && PKG_PATTERN.matcher(s).matches();
+        if (s.isEmpty() || !PKG_PATTERN.matcher(s).matches()) return false;
+        if (s.contains(".permission.") || s.startsWith("permission.")) return false;
+        if (s.startsWith("android.intent.")
+                || s.startsWith("android.os.")
+                || s.startsWith("android.provider.")
+                || s.startsWith("android.settings.")
+                || s.startsWith("com.oplus.permission.")
+                || s.startsWith("com.coloros.permission.")) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -210,23 +227,45 @@ public final class CapturedRiskStore {
         }
     }
 
-    /** Best-effort IPC from hooked process to ConfigProvider; never throws. */
+    /** Best-effort IPC from hooked process to ConfigProvider with backoff; never throws. */
     public static void recordFromHook(String pkg, String source) {
         if (!isValidPackageName(pkg)) return;
         if ("android".equals(pkg) || Settings.PKG.equals(pkg)) return;
+        long now = System.currentTimeMillis();
+        if (reportFailCount > 0) {
+            long waitMs = REPORT_BACKOFF_MS[Math.min(reportFailCount - 1, REPORT_BACKOFF_MS.length - 1)];
+            if (now - lastReportFailMs < waitMs) return;
+        }
         try {
             Context ctx = currentApp();
             if (ctx == null) return;
             Bundle extras = new Bundle();
             extras.putString("pkg", pkg.trim());
             extras.putString("source", source == null ? "hook" : source);
-            ctx.getContentResolver().call(
+            Bundle res = ctx.getContentResolver().call(
                     Uri.parse("content://" + ConfigProvider.AUTHORITY),
                     ConfigProvider.METHOD_REPORT_RISK,
                     pkg.trim(),
                     extras);
+            if (res != null && res.getBoolean("ok", false)) {
+                reportFailCount = 0;
+            } else {
+                recordReportFailure(now, "report_risk returned null/false");
+            }
+        } catch (Throwable t) {
+            recordReportFailure(now, "report_risk provider failed: " + t);
+        }
+    }
+
+    private static void recordReportFailure(long now, String msg) {
+        lastReportFailMs = now;
+        reportFailCount++;
+        if (now - lastReportWarnMs < REPORT_WARN_THROTTLE_MS && reportFailCount > 1) return;
+        lastReportWarnMs = now;
+        try {
+            Log.w(TAG, msg + " (fail #" + reportFailCount + ")");
+            XposedBridge.log("NormsgProbe: " + msg + " (fail #" + reportFailCount + ")");
         } catch (Throwable ignore) {
-            // ColorOS may block cross-app provider calls; never impact hooked process.
         }
     }
 
