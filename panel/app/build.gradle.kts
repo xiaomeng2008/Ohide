@@ -12,8 +12,8 @@ android {
         applicationId = "dev.probe.normsg"
         minSdk = 33
         targetSdk = 37
-        versionCode = 22
-        versionName = "1.3.14"
+        versionCode = 23
+        versionName = "1.3.15-beta.1"
 
         ndk {
             abiFilters += "arm64-v8a"

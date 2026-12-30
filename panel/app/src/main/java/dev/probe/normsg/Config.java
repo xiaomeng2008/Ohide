@@ -2,127 +2,226 @@ package dev.probe.normsg;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
 
 import java.lang.reflect.Method;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 
 /**
  * Runtime configuration of the hooked process (Phone Manager & Family Guard).
- * The UI app owns the truth; the hooked process checks ConfigProvider with exponential
- * backoff and falls back to debug.normsg.* system properties forwarded by the props module.
+ * Hot-path getters are strictly lock-free and IPC-free: callers read an immutable
+ * in-memory snapshot while resolution runs asynchronously on a lazy daemon thread
+ * with Binder identity clearing, exponential backoff, and circuit-breaking.
  */
 public final class Config {
 
-    private static final long[] BACKOFF_MS = {2_000L, 5_000L, 15_000L, 30_000L, 60_000L};
+    private static final long[] BACKOFF_MS = {2_000L, 5_000L, 15_000L, 30_000L, 60_000L, 120_000L};
     private static final long WARN_THROTTLE_MS = 60_000L;
 
-    private static volatile boolean provider = true;
-    private static volatile boolean antiFraud = true;
-    private static volatile boolean noMemAlert = false;
-    private static volatile boolean verifyApp = false;
+    private static final class Snapshot {
+        final boolean resolved;
+        final boolean provider;
+        final boolean antiFraud;
+        final boolean noMemAlert;
+        final boolean verifyApp;
 
-    private static volatile boolean resolved = false;
-    private static volatile long lastTry = 0L;
-    private static volatile int consecutiveFailures = 0;
-    private static volatile long lastWarnMs = 0L;
+        Snapshot(boolean resolved, boolean provider, boolean antiFraud, boolean noMemAlert, boolean verifyApp) {
+            this.resolved = resolved;
+            this.provider = provider;
+            this.antiFraud = antiFraud;
+            this.noMemAlert = noMemAlert;
+            this.verifyApp = verifyApp;
+        }
+    }
+
+    private static final AtomicReference<Snapshot> SNAPSHOT =
+            new AtomicReference<>(new Snapshot(false, true, true, false, false));
+    private static final AtomicBoolean REFRESH_IN_FLIGHT = new AtomicBoolean(false);
+    private static final AtomicLong NEXT_TRY_MS = new AtomicLong(0L);
+    private static final AtomicInteger CONSECUTIVE_FAILURES = new AtomicInteger(0);
+    private static final AtomicBoolean PROVIDER_UNAVAILABLE = new AtomicBoolean(false);
+    private static final AtomicLong LAST_WARN_MS = new AtomicLong(0L);
+    private static volatile XSharedPreferences cachedXsp;
+    private static volatile ExecutorService refreshExecutor;
+    private static final Object EXECUTOR_LOCK = new Object();
     private static Method propGet;
 
     private Config() {
     }
 
-    public static boolean isProvider() { ensure(); return provider; }
-    public static boolean isAntiFraud() { ensure(); return antiFraud; }
-    public static boolean isNoMemAlert() { ensure(); return noMemAlert; }
-    public static boolean isVerifyApp() { ensure(); return verifyApp; }
+    public static boolean isProvider() { scheduleEnsureIfNeeded(); return SNAPSHOT.get().provider; }
+    public static boolean isAntiFraud() { scheduleEnsureIfNeeded(); return SNAPSHOT.get().antiFraud; }
+    public static boolean isNoMemAlert() { scheduleEnsureIfNeeded(); return SNAPSHOT.get().noMemAlert; }
+    public static boolean isVerifyApp() { scheduleEnsureIfNeeded(); return SNAPSHOT.get().verifyApp; }
 
     public static void load() {
-        ensure();
+        scheduleEnsureIfNeeded();
     }
 
-    /** Resolve once, with exponential backoff until the provider or system props answer. */
-    private static synchronized void ensure() {
-        if (resolved) return;
+    private static void scheduleEnsureIfNeeded() {
+        if (SNAPSHOT.get().resolved) return;
         long now = System.currentTimeMillis();
-        long waitMs = consecutiveFailures == 0
-                ? 0L
-                : BACKOFF_MS[Math.min(consecutiveFailures - 1, BACKOFF_MS.length - 1)];
-        if (lastTry > 0L && now - lastTry < waitMs) return;
-        lastTry = now;
+        if (now < NEXT_TRY_MS.get()) return;
+        if (!REFRESH_IN_FLIGHT.compareAndSet(false, true)) return;
 
-        verifyApp = "1".equals(prop("debug.normsg.verifyapp", "0"));
-
-        // ColorOS may restrict cross-app provider calls, so UI switches are forwarded
-        // into debug.normsg.* system properties by the pure-script props module.
-        Boolean pProvider = propBool("debug.normsg.provider");
-        Boolean pAntiFraud = propBool("debug.normsg.antifraud");
-        Boolean pNoMemAlert = propBool("debug.normsg.pmnomemalert");
-        boolean hasPropOverride = pProvider != null || pAntiFraud != null || pNoMemAlert != null;
-
-        Context ctx = app();
-        if (ctx != null) {
-            try {
-                Bundle b = ctx.getContentResolver().call(
-                        Uri.parse("content://" + ConfigProvider.AUTHORITY),
-                        ConfigProvider.METHOD_GET, null, null);
-                if (b != null && b.containsKey(Settings.KEY_PROVIDER)) {
-                    provider = b.getBoolean(Settings.KEY_PROVIDER, true);
-                    antiFraud = b.getBoolean(Settings.KEY_ANTI_FRAUD, true);
-                    noMemAlert = b.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
-                    consecutiveFailures = 0;
-                    resolved = true;
-                    String msg = "config <- provider: " + summary();
-                    android.util.Log.i("NormsgProbe", msg);
-                    safeXLog(msg);
-                } else {
-                    consecutiveFailures++;
-                    warnThrottled(now, "config provider returned null/empty (fail #" + consecutiveFailures + ")");
-                }
-            } catch (Throwable t) {
-                consecutiveFailures++;
-                warnThrottled(now, "config provider failed (fail #" + consecutiveFailures + "): " + t);
-            }
-        }
-
-        if (pProvider != null) provider = pProvider;
-        if (pAntiFraud != null) antiFraud = pAntiFraud;
-        if (pNoMemAlert != null) noMemAlert = pNoMemAlert;
-
-        // Fallback: LSPosed New XSharedPreferences when ConfigProvider is unreachable.
-        if (!resolved && !hasPropOverride) {
-            try {
-                XSharedPreferences xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
-                xsp.reload();
-                if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                    provider = xsp.getBoolean(Settings.KEY_PROVIDER, true);
-                    antiFraud = xsp.getBoolean(Settings.KEY_ANTI_FRAUD, true);
-                    noMemAlert = xsp.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
-                    consecutiveFailures = 0;
-                    resolved = true;
-                    String msg = "config <- XSharedPreferences: " + summary();
-                    android.util.Log.i("NormsgProbe", msg);
-                    safeXLog(msg);
-                }
-            } catch (Throwable t) {
-                warnThrottled(now, "config XSharedPreferences failed: " + t);
-            }
-        }
-
-        if (hasPropOverride) {
-            if (!resolved) {
-                String msg = "config <- system props: " + summary();
-                android.util.Log.i("NormsgProbe", msg);
-                safeXLog(msg);
-            }
-            resolved = true;
+        NEXT_TRY_MS.set(now + BACKOFF_MS[0]);
+        try {
+            getExecutor().execute(Config::ensureInBackground);
+        } catch (Throwable ignore) {
+            REFRESH_IN_FLIGHT.set(false);
         }
     }
 
-    private static void warnThrottled(long now, String msg) {
-        if (now - lastWarnMs < WARN_THROTTLE_MS && consecutiveFailures > 1) return;
-        lastWarnMs = now;
+    private static ExecutorService getExecutor() {
+        ExecutorService ex = refreshExecutor;
+        if (ex != null) return ex;
+        synchronized (EXECUTOR_LOCK) {
+            ex = refreshExecutor;
+            if (ex == null) {
+                ex = Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "normsg-cfg");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.MIN_PRIORITY);
+                    return t;
+                });
+                refreshExecutor = ex;
+            }
+            return ex;
+        }
+    }
+
+    /** Resolve asynchronously on a daemon thread, with exponential backoff and circuit-breaker. */
+    private static void ensureInBackground() {
+        long now = System.currentTimeMillis();
+        try {
+            if (SNAPSHOT.get().resolved) return;
+
+            Snapshot prev = SNAPSHOT.get();
+            boolean prov = prev.provider;
+            boolean af = prev.antiFraud;
+            boolean nma = prev.noMemAlert;
+            boolean va = "1".equals(prop("debug.normsg.verifyapp", "0"));
+            boolean res = false;
+
+            // ColorOS may restrict cross-app provider calls, so UI switches are forwarded
+            // into debug.normsg.* system properties by the pure-script props module.
+            Boolean pProvider = propBool("debug.normsg.provider");
+            Boolean pAntiFraud = propBool("debug.normsg.antifraud");
+            Boolean pNoMemAlert = propBool("debug.normsg.pmnomemalert");
+            boolean hasPropOverride = pProvider != null || pAntiFraud != null || pNoMemAlert != null;
+
+            if (!PROVIDER_UNAVAILABLE.get()) {
+                Context ctx = app();
+                if (ctx != null) {
+                    long token = -1L;
+                    try {
+                        token = Binder.clearCallingIdentity();
+                        Bundle b = ctx.getContentResolver().call(
+                                Uri.parse("content://" + ConfigProvider.AUTHORITY),
+                                ConfigProvider.METHOD_GET, null, null);
+                        if (b != null && b.containsKey(Settings.KEY_PROVIDER)) {
+                            prov = b.getBoolean(Settings.KEY_PROVIDER, true);
+                            af = b.getBoolean(Settings.KEY_ANTI_FRAUD, true);
+                            nma = b.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
+                            CONSECUTIVE_FAILURES.set(0);
+                            res = true;
+                            SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
+                            String msg = "config <- provider: " + summary();
+                            android.util.Log.i("NormsgProbe", msg);
+                            safeXLog(msg);
+                        } else {
+                            int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                            warnThrottled(now, fails, "config provider returned null/empty (fail #" + fails + ")");
+                        }
+                    } catch (IllegalArgumentException iae) {
+                        String msg = iae.getMessage();
+                        if (msg != null && msg.contains("Unknown authority")) {
+                            PROVIDER_UNAVAILABLE.set(true);
+                            int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                            warnThrottled(now, 1, "config provider unavailable (Unknown authority); switching to local fallback");
+                        } else {
+                            int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                            warnThrottled(now, fails, "config provider failed (fail #" + fails + "): " + iae);
+                        }
+                    } catch (SecurityException se) {
+                        PROVIDER_UNAVAILABLE.set(true);
+                        int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                        warnThrottled(now, 1, "config provider denied; switching to local fallback: " + se);
+                    } catch (Throwable t) {
+                        int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                        warnThrottled(now, fails, "config provider failed (fail #" + fails + "): " + t);
+                    } finally {
+                        if (token != -1L) {
+                            try {
+                                Binder.restoreCallingIdentity(token);
+                            } catch (Throwable ignore) {
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (pProvider != null) prov = pProvider;
+            if (pAntiFraud != null) af = pAntiFraud;
+            if (pNoMemAlert != null) nma = pNoMemAlert;
+
+            // Fallback: LSPosed New XSharedPreferences when ConfigProvider is unreachable.
+            if (!res && !hasPropOverride) {
+                try {
+                    XSharedPreferences xsp = cachedXsp;
+                    if (xsp == null) {
+                        xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
+                        cachedXsp = xsp;
+                    }
+                    xsp.reload();
+                    if (xsp.getFile() != null && xsp.getFile().canRead()) {
+                        prov = xsp.getBoolean(Settings.KEY_PROVIDER, true);
+                        af = xsp.getBoolean(Settings.KEY_ANTI_FRAUD, true);
+                        nma = xsp.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
+                        CONSECUTIVE_FAILURES.set(0);
+                        res = true;
+                        SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
+                        String msg = "config <- XSharedPreferences: " + summary();
+                        android.util.Log.i("NormsgProbe", msg);
+                        safeXLog(msg);
+                    }
+                } catch (Throwable t) {
+                    warnThrottled(now, CONSECUTIVE_FAILURES.get(), "config XSharedPreferences failed: " + t);
+                }
+            }
+
+            if (hasPropOverride) {
+                SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
+                if (!res) {
+                    String msg = "config <- system props: " + summary();
+                    android.util.Log.i("NormsgProbe", msg);
+                    safeXLog(msg);
+                }
+                res = true;
+            }
+
+            if (!res) {
+                int fails = Math.max(1, CONSECUTIVE_FAILURES.get());
+                NEXT_TRY_MS.set(now + BACKOFF_MS[Math.min(fails - 1, BACKOFF_MS.length - 1)]);
+            }
+        } finally {
+            REFRESH_IN_FLIGHT.set(false);
+        }
+    }
+
+    private static void warnThrottled(long now, int fails, String msg) {
+        long prev = LAST_WARN_MS.get();
+        if (fails > 1 && now - prev < WARN_THROTTLE_MS) return;
+        if (!LAST_WARN_MS.compareAndSet(prev, now)) return;
         android.util.Log.w("NormsgProbe", msg);
         safeXLog(msg);
     }
@@ -165,8 +264,9 @@ public final class Config {
     }
 
     static String summary() {
-        return "provider=" + provider
-                + " antiFraud=" + antiFraud
-                + " verifyApp=" + verifyApp;
+        Snapshot s = SNAPSHOT.get();
+        return "provider=" + s.provider
+                + " antiFraud=" + s.antiFraud
+                + " verifyApp=" + s.verifyApp;
     }
 }

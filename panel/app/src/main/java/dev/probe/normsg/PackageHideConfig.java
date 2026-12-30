@@ -2,20 +2,30 @@ package dev.probe.normsg;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 
 /**
  * Hooked-process reader for package-hide toggles and blacklist.
- * Strictly fail-safe: any error or missing config leaves calls untouched.
+ * Strictly fail-safe, lock-free and IPC-free on hooked call paths:
+ * callers read an immutable in-memory snapshot while refreshes run asynchronously
+ * on a lazy daemon thread with Binder identity clearing and circuit-breaking.
  */
 final class PackageHideConfig {
 
@@ -54,16 +64,36 @@ final class PackageHideConfig {
     }
 
     private static final long REFRESH_INTERVAL_MS = 2000L;
-    private static final long[] FAIL_BACKOFF_MS = {5_000L, 15_000L, 30_000L, 60_000L};
+    private static final long[] FAIL_BACKOFF_MS = {5_000L, 15_000L, 30_000L, 60_000L, 120_000L};
     private static final long WARN_THROTTLE_MS = 60_000L;
 
-    private static volatile boolean enabled = true;
-    private static volatile Set<String> blacklist = Collections.emptySet();
-    private static volatile Map<String, Boolean> targetEnabled = Collections.emptyMap();
-    private static volatile long lastLoadMs = 0L;
-    private static volatile int consecutiveFailures = 0;
-    private static volatile long lastWarnMs = 0L;
-    private static volatile boolean loadedOnce = false;
+    private static final class Snapshot {
+        final boolean loaded;
+        final boolean enabled;
+        final Set<String> blacklist;
+        final Map<String, Boolean> targetEnabled;
+
+        Snapshot(boolean loaded, boolean enabled, Set<String> blacklist, Map<String, Boolean> targetEnabled) {
+            this.loaded = loaded;
+            this.enabled = enabled;
+            this.blacklist = blacklist;
+            this.targetEnabled = targetEnabled;
+        }
+    }
+
+    private static final Snapshot EMPTY_SNAPSHOT =
+            new Snapshot(false, true, Collections.emptySet(), Collections.emptyMap());
+
+    private static final AtomicReference<Snapshot> SNAPSHOT = new AtomicReference<>(EMPTY_SNAPSHOT);
+    private static final AtomicBoolean REFRESH_IN_FLIGHT = new AtomicBoolean(false);
+    private static final AtomicLong NEXT_REFRESH_MS = new AtomicLong(0L);
+    private static final AtomicInteger CONSECUTIVE_FAILURES = new AtomicInteger(0);
+    private static final AtomicBoolean PROVIDER_UNAVAILABLE = new AtomicBoolean(false);
+    private static final AtomicLong LAST_WARN_MS = new AtomicLong(0L);
+    private static volatile WeakReference<Context> lastContextRef;
+    private static volatile XSharedPreferences cachedXsp;
+    private static volatile ExecutorService refreshExecutor;
+    private static final Object EXECUTOR_LOCK = new Object();
 
     private PackageHideConfig() {}
 
@@ -75,10 +105,11 @@ final class PackageHideConfig {
     static boolean isEnabledFor(String callerPkg) {
         try {
             if (!isTarget(callerPkg)) return false;
-            refresh(currentApp());
-            if (!loadedOnce || !enabled) return false;
+            scheduleRefreshIfNeeded(null);
+            Snapshot snap = SNAPSHOT.get();
+            if (!snap.loaded || !snap.enabled) return false;
             String key = TARGETS.get(callerPkg);
-            Boolean tOn = key != null ? targetEnabled.get(key) : null;
+            Boolean tOn = key != null ? snap.targetEnabled.get(key) : null;
             return tOn == null || tOn;
         } catch (Throwable ignore) {
             return false;
@@ -91,107 +122,195 @@ final class PackageHideConfig {
             if ("android".equals(targetPkg) || Settings.PKG.equals(targetPkg)) return false;
             if (callerPkg != null && callerPkg.equals(targetPkg)) return false;
 
-            refresh(ctx);
-            if (!loadedOnce || !enabled) return false;
+            scheduleRefreshIfNeeded(ctx);
+            Snapshot snap = SNAPSHOT.get();
+            if (!snap.loaded || !snap.enabled) return false;
 
             String key = TARGETS.get(callerPkg);
             if (key == null) return false;
-            Boolean tOn = targetEnabled.get(key);
+            Boolean tOn = snap.targetEnabled.get(key);
             if (tOn != null && !tOn) return false;
 
-            if (!blacklist.contains(targetPkg)) return false;
+            if (!snap.blacklist.contains(targetPkg)) return false;
             return !CapturedRiskStore.isProtectedPackage(ctx, targetPkg, callerPkg);
         } catch (Throwable ignore) {
             return false;
         }
     }
 
-    private static synchronized void refresh(Context ctx) {
+    private static void scheduleRefreshIfNeeded(Context ctx) {
+        if (ctx != null) {
+            WeakReference<Context> cur = lastContextRef;
+            if (cur == null || cur.get() != ctx) {
+                lastContextRef = new WeakReference<>(ctx);
+            }
+        }
         long now = System.currentTimeMillis();
-        long waitMs = consecutiveFailures == 0
-                ? REFRESH_INTERVAL_MS
-                : FAIL_BACKOFF_MS[Math.min(consecutiveFailures - 1, FAIL_BACKOFF_MS.length - 1)];
-        if (lastLoadMs > 0L && now - lastLoadMs < waitMs) return;
-        lastLoadMs = now;
+        if (now < NEXT_REFRESH_MS.get()) return;
+        if (!REFRESH_IN_FLIGHT.compareAndSet(false, true)) return;
 
-        // Property kill-switch / optional override.
-        String pOverride = readProp("debug.normsg.pkghide");
-        if ("0".equals(pOverride) || "false".equalsIgnoreCase(pOverride)) {
-            enabled = false;
-            consecutiveFailures = 0;
-            loadedOnce = true;
-            return;
-        }
-
-        // 1) Primary source: ConfigProvider IPC.
-        Context app = ctx != null ? ctx : currentApp();
-        if (app != null) {
-            try {
-                Bundle b = app.getContentResolver().call(
-                        Uri.parse("content://" + ConfigProvider.AUTHORITY),
-                        ConfigProvider.METHOD_GET,
-                        null,
-                        null);
-                if (b != null && b.containsKey(Settings.KEY_PKG_HIDE_ENABLED)) {
-                    enabled = b.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
-                    blacklist = Collections.unmodifiableSet(
-                            CapturedRiskStore.parseBlacklist(b.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
-                    Map<String, Boolean> t = new LinkedHashMap<>();
-                    for (String key : TARGETS.values()) {
-                        t.put(key, b.getBoolean(key, true));
-                    }
-                    targetEnabled = Collections.unmodifiableMap(t);
-                    consecutiveFailures = 0;
-                    loadedOnce = true;
-                    return;
-                }
-                consecutiveFailures++;
-                warnThrottled(now, "PkgHide ConfigProvider returned empty (fail #" + consecutiveFailures + ")");
-            } catch (Throwable t) {
-                consecutiveFailures++;
-                warnThrottled(now, "PkgHide ConfigProvider failed (fail #" + consecutiveFailures + "): " + t);
-            }
-        }
-
-        // 2) Fallback A: XSharedPreferences (works on LSPosed New XSharedPreferences even if provider is blocked).
+        // Reserve the next window immediately so hot-path callers do not spin.
+        NEXT_REFRESH_MS.set(now + REFRESH_INTERVAL_MS);
         try {
-            XSharedPreferences xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
-            xsp.reload();
-            if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                enabled = xsp.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
-                blacklist = Collections.unmodifiableSet(
-                        CapturedRiskStore.parseBlacklist(xsp.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
-                Map<String, Boolean> t = new LinkedHashMap<>();
-                for (String key : TARGETS.values()) {
-                    t.put(key, xsp.getBoolean(key, true));
-                }
-                targetEnabled = Collections.unmodifiableMap(t);
-                loadedOnce = true;
-                warnThrottled(now, "PkgHide <- XSharedPreferences fallback (blacklist=" + blacklist.size() + ")");
-                return;
-            }
-        } catch (Throwable t) {
-            warnThrottled(now, "PkgHide XSharedPreferences fallback failed: " + t);
-        }
-
-        // 3) Fallback B: system property blacklist (debug.normsg.blacklist) if forwarded by script.
-        String pList = readProp("debug.normsg.blacklist");
-        if (!pList.isEmpty()) {
-            enabled = true;
-            blacklist = Collections.unmodifiableSet(CapturedRiskStore.parseBlacklist(pList));
-            Map<String, Boolean> t = new LinkedHashMap<>();
-            for (String key : TARGETS.values()) {
-                t.put(key, true);
-            }
-            targetEnabled = Collections.unmodifiableMap(t);
-            loadedOnce = true;
-            warnThrottled(now, "PkgHide <- system prop blacklist fallback (count=" + blacklist.size() + ")");
+            getExecutor().execute(PackageHideConfig::refreshInBackground);
+        } catch (Throwable ignore) {
+            REFRESH_IN_FLIGHT.set(false);
         }
     }
 
-    private static void warnThrottled(long now, String msg) {
-        if (now - lastWarnMs < WARN_THROTTLE_MS && consecutiveFailures > 1) return;
-        lastWarnMs = now;
+    private static ExecutorService getExecutor() {
+        ExecutorService ex = refreshExecutor;
+        if (ex != null) return ex;
+        synchronized (EXECUTOR_LOCK) {
+            ex = refreshExecutor;
+            if (ex == null) {
+                ex = Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "normsg-pkghide-cfg");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.MIN_PRIORITY);
+                    return t;
+                });
+                refreshExecutor = ex;
+            }
+            return ex;
+        }
+    }
+
+    private static void refreshInBackground() {
+        long now = System.currentTimeMillis();
+        try {
+            // Property kill-switch / optional override.
+            String pOverride = readProp("debug.normsg.pkghide");
+            if ("0".equals(pOverride) || "false".equalsIgnoreCase(pOverride)) {
+                Snapshot prev = SNAPSHOT.get();
+                SNAPSHOT.set(new Snapshot(true, false, prev.blacklist, prev.targetEnabled));
+                CONSECUTIVE_FAILURES.set(0);
+                NEXT_REFRESH_MS.set(now + REFRESH_INTERVAL_MS);
+                return;
+            }
+
+            // 1) Primary source: ConfigProvider IPC (only when not tripped by Unknown authority).
+            if (!PROVIDER_UNAVAILABLE.get()) {
+                Context app = resolveContext();
+                if (app != null) {
+                    long token = -1L;
+                    try {
+                        token = Binder.clearCallingIdentity();
+                        Bundle b = app.getContentResolver().call(
+                                Uri.parse("content://" + ConfigProvider.AUTHORITY),
+                                ConfigProvider.METHOD_GET,
+                                null,
+                                null);
+                        if (b != null && b.containsKey(Settings.KEY_PKG_HIDE_ENABLED)) {
+                            boolean en = b.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
+                            Set<String> bl = Collections.unmodifiableSet(
+                                    CapturedRiskStore.parseBlacklist(b.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
+                            Map<String, Boolean> t = new LinkedHashMap<>();
+                            for (String key : TARGETS.values()) {
+                                t.put(key, b.getBoolean(key, true));
+                            }
+                            SNAPSHOT.set(new Snapshot(true, en, bl, Collections.unmodifiableMap(t)));
+                            CONSECUTIVE_FAILURES.set(0);
+                            NEXT_REFRESH_MS.set(now + REFRESH_INTERVAL_MS);
+                            return;
+                        }
+                        int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                        NEXT_REFRESH_MS.set(now + backoffFor(fails));
+                        warnThrottled(now, fails, "PkgHide ConfigProvider returned empty (fail #" + fails + ")");
+                    } catch (IllegalArgumentException iae) {
+                        String msg = iae.getMessage();
+                        if (msg != null && msg.contains("Unknown authority")) {
+                            PROVIDER_UNAVAILABLE.set(true);
+                            int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                            NEXT_REFRESH_MS.set(now + backoffFor(fails));
+                            warnThrottled(now, 1, "PkgHide ConfigProvider unavailable (Unknown authority); switching to local fallback");
+                        } else {
+                            int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                            NEXT_REFRESH_MS.set(now + backoffFor(fails));
+                            warnThrottled(now, fails, "PkgHide ConfigProvider failed (fail #" + fails + "): " + iae);
+                        }
+                    } catch (SecurityException se) {
+                        PROVIDER_UNAVAILABLE.set(true);
+                        int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                        NEXT_REFRESH_MS.set(now + backoffFor(fails));
+                        warnThrottled(now, 1, "PkgHide ConfigProvider denied; switching to local fallback: " + se);
+                    } catch (Throwable t) {
+                        int fails = CONSECUTIVE_FAILURES.incrementAndGet();
+                        NEXT_REFRESH_MS.set(now + backoffFor(fails));
+                        warnThrottled(now, fails, "PkgHide ConfigProvider failed (fail #" + fails + "): " + t);
+                    } finally {
+                        if (token != -1L) {
+                            try {
+                                Binder.restoreCallingIdentity(token);
+                            } catch (Throwable ignore) {
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2) Fallback A: XSharedPreferences (runs strictly on daemon thread, never blocks hooks).
+            try {
+                XSharedPreferences xsp = cachedXsp;
+                if (xsp == null) {
+                    xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
+                    cachedXsp = xsp;
+                }
+                xsp.reload();
+                if (xsp.getFile() != null && xsp.getFile().canRead()) {
+                    boolean en = xsp.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
+                    Set<String> bl = Collections.unmodifiableSet(
+                            CapturedRiskStore.parseBlacklist(xsp.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
+                    Map<String, Boolean> t = new LinkedHashMap<>();
+                    for (String key : TARGETS.values()) {
+                        t.put(key, xsp.getBoolean(key, true));
+                    }
+                    SNAPSHOT.set(new Snapshot(true, en, bl, Collections.unmodifiableMap(t)));
+                    NEXT_REFRESH_MS.set(now + (PROVIDER_UNAVAILABLE.get() ? REFRESH_INTERVAL_MS * 2 : backoffFor(CONSECUTIVE_FAILURES.get())));
+                    warnThrottled(now, CONSECUTIVE_FAILURES.get(), "PkgHide <- XSharedPreferences fallback (blacklist=" + bl.size() + ")");
+                    return;
+                }
+            } catch (Throwable t) {
+                warnThrottled(now, CONSECUTIVE_FAILURES.get(), "PkgHide XSharedPreferences fallback failed: " + t);
+            }
+
+            // 3) Fallback B: system property blacklist (debug.normsg.blacklist) if forwarded by script.
+            String pList = readProp("debug.normsg.blacklist");
+            if (!pList.isEmpty()) {
+                Set<String> bl = Collections.unmodifiableSet(CapturedRiskStore.parseBlacklist(pList));
+                Map<String, Boolean> t = new LinkedHashMap<>();
+                for (String key : TARGETS.values()) {
+                    t.put(key, true);
+                }
+                SNAPSHOT.set(new Snapshot(true, true, bl, Collections.unmodifiableMap(t)));
+                warnThrottled(now, CONSECUTIVE_FAILURES.get(), "PkgHide <- system prop blacklist fallback (count=" + bl.size() + ")");
+            }
+
+            int fails = Math.max(1, CONSECUTIVE_FAILURES.get());
+            NEXT_REFRESH_MS.set(now + backoffFor(fails));
+        } finally {
+            REFRESH_IN_FLIGHT.set(false);
+        }
+    }
+
+    private static long backoffFor(int fails) {
+        if (fails <= 0) return REFRESH_INTERVAL_MS;
+        return FAIL_BACKOFF_MS[Math.min(fails - 1, FAIL_BACKOFF_MS.length - 1)];
+    }
+
+    private static Context resolveContext() {
+        WeakReference<Context> ref = lastContextRef;
+        if (ref != null) {
+            Context c = ref.get();
+            if (c != null) return c;
+        }
+        return currentApp();
+    }
+
+    private static void warnThrottled(long now, int fails, String msg) {
+        long prev = LAST_WARN_MS.get();
+        if (fails > 1 && now - prev < WARN_THROTTLE_MS) return;
+        if (!LAST_WARN_MS.compareAndSet(prev, now)) return;
         try {
             android.util.Log.w("NormsgProbe", msg);
             XposedBridge.log("NormsgProbe: " + msg);

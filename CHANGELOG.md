@@ -2,6 +2,12 @@
 
 本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.14`** 的主要变更。
 
+## [v1.3.15-beta.1] — 2026-12-30（测试版 / versionCode 23）
+- **修复 Watchdog AB-BA 死锁**：将热路径配置读取改为 AtomicReference<Snapshot> 无锁快照读取，IPC 同步移至后台单线程执行器并加 single-flight 合并门控，避免 getApplicationInfo() 等 Hook 持锁调用 ContentResolver 引发 system_server 软重启。
+- **跨进程身份清理**：在 system_server 侧调用外部 Provider 时使用 Binder.clearCallingIdentity() / estoreCallingIdentity() 保护调用身份。
+- **熔断与早期启动退避**：针对 Unknown authority / SecurityException 增加熔断并回退至 XSharedPreferences，并为系统早期启动阶段增加指数退避重试。
+- **全新启动图标**：更换为纯黑 #060808 背景的居中单色扫描线小猫图标（ic_launcher_fg.png / ic_launcher.png）。
+
 ## [v1.3.14] — 2026-12-30（正式版 / versionCode 22）
 - **配置同步与回退增强**：为 `ConfigProvider` 增加重试退避并补充 `XSharedPreferences` 回退机制，提升进程启动初期读取配置稳定性。
 - **风控列表过滤与提示抑制**：支持 `GrayProductProvider/riskApps` 风控列表过滤，并新增可选内存/存储提示抑制（含 `android` `id=23`/`ALERTS` 与 `battery` `StorageMonitorDialogService`）。
