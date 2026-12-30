@@ -9,9 +9,6 @@ import android.util.Log;
 
 import java.util.Locale;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Defensive hooks for com.coloros.securityguard (17.8.0) risk query providers and PermissionGuideActivity.
@@ -54,15 +51,15 @@ final class SecurityGuardBoost {
     private static void hookProvider(ClassLoader cl, final String clsName) {
         Class<?> cls;
         try {
-            cls = XposedHelpers.findClass(clsName, cl);
+            cls = XposedCompat.findClass(clsName, cl);
         } catch (Throwable t) {
             Log.i(TAG, "SG skip " + clsName + ": " + t);
             return;
         }
         try {
-            XposedBridge.hookAllMethods(cls, "query", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "query", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     Uri uri = p.args != null && p.args.length > 0 && p.args[0] instanceof Uri
                             ? (Uri) p.args[0] : null;
@@ -74,9 +71,9 @@ final class SecurityGuardBoost {
                     safeXLogThrottled("SG query -> empty cursor: " + uriStr);
                 }
             });
-            XposedBridge.hookAllMethods(cls, "call", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "call", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String method = p.args != null && p.args.length > 0 && p.args[0] instanceof String
                             ? ((String) p.args[0]).toLowerCase(Locale.ROOT) : "";
@@ -95,10 +92,10 @@ final class SecurityGuardBoost {
     /** Diagnostic hook for PermissionGuideActivity (moved from PhoneManagerBoost). */
     private static void hookPermissionGuide(ClassLoader cl) {
         try {
-            Class<?> act = XposedHelpers.findClass(PERMISSION_GUIDE_ACTIVITY, cl);
-            XposedHelpers.findAndHookMethod(act, "onCreate", Bundle.class, new XC_MethodHook() {
+            Class<?> act = XposedCompat.findClass(PERMISSION_GUIDE_ACTIVITY, cl);
+            XposedCompat.findAndHookMethod(act, "onCreate", Bundle.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     try {
                         String action = null;
                         if (p.thisObject instanceof Activity) {
@@ -145,7 +142,7 @@ final class SecurityGuardBoost {
 
     private static void safeXLog(String msg) {
         try {
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }

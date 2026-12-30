@@ -11,9 +11,6 @@ import android.widget.TextView;
 
 import java.util.Locale;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Suppresses low-storage / low-RAM / memory-critical notifications and popups inside
@@ -61,11 +58,11 @@ final class MemoryAlertBlock {
      */
     static void installSystemServer(ClassLoader cl) {
         try {
-            Class<?> nms = XposedHelpers.findClass(
+            Class<?> nms = XposedCompat.findClass(
                     "com.android.server.notification.NotificationManagerService", cl);
-            XposedBridge.hookAllMethods(nms, "enqueueNotificationInternal", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(nms, "enqueueNotificationInternal", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     try {
                         if (!isEnabled()) return;
                         Object[] args = p.args;
@@ -107,10 +104,10 @@ final class MemoryAlertBlock {
 
     private static void hookNotificationManager(ClassLoader cl, final String clsName) {
         try {
-            Class<?> nm = XposedHelpers.findClass(clsName, cl);
-            XposedBridge.hookAllMethods(nm, "notify", new XC_MethodHook() {
+            Class<?> nm = XposedCompat.findClass(clsName, cl);
+            XposedCompat.hookAllMethods(nm, "notify", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!isEnabled()) return;
                     Notification n = findNotification(p.args);
                     if (n == null) return;
@@ -122,9 +119,9 @@ final class MemoryAlertBlock {
                     }
                 }
             });
-            XposedBridge.hookAllMethods(nm, "notifyAsUser", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(nm, "notifyAsUser", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!isEnabled()) return;
                     Notification n = findNotification(p.args);
                     if (n == null) return;
@@ -145,9 +142,9 @@ final class MemoryAlertBlock {
 
     private static void hookDialogShow(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(Dialog.class, "show", new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(Dialog.class, "show", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!isEnabled()) return;
                     if (!(p.thisObject instanceof Dialog)) return;
                     Dialog d = (Dialog) p.thisObject;
@@ -251,7 +248,7 @@ final class MemoryAlertBlock {
 
     private static void safeXLog(String msg) {
         try {
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }

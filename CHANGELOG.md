@@ -2,6 +2,12 @@
 
 本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.14`** 的主要变更。
 
+## [v1.3.15-beta.2] — 2026-12-30（测试版 / versionCode 24）
+- **迁移至现代 libxposed API 101**：移除旧版 XposedBridge / `New XSharedPreferences` / `assets/xposed_init` / Manifest `xposed*` meta-data，改为 `META-INF/xposed/{module.prop,java_init.list,scope.list}`（`minApiVersion=101` / `targetApiVersion=101`），不再触发 LSPosed `legacy` 标记警告。
+- **远程配置同步与无锁热路径**：接入 `io.github.libxposed:service:101.0.0`（`XposedServiceHelper`），面板写入开关/黑名单时自动同步至 `getRemotePreferences("normsg")`（并首次绑定时迁移本地旧配置）；Hook 侧保留 `AtomicReference<Snapshot>` 无锁快照读取与后台单线程执行器，通过变更监听热更新，`system_server` 热路径零同步 `ContentResolver.call()` IPC。
+- **精准 28 项作用域**：`META-INF/xposed/scope.list` 使用虚拟包名 `system`（对应 `system_server`）+ 原 27 个系统包，`ProbeHook` 继承 `XposedModule` 并在 `onSystemServerStarting` 注册 `system_server` 钩子。
+- **精简封装**：新增 `XposedCompat` 轻量适配层统一封装 `hook().intercept()`、`getInvoker()` 与日志接口，清理未使用的 `FamilyGuardEntry` 与 `res/values/arrays.xml`。
+
 ## [v1.3.15-beta.1] — 2026-12-30（测试版 / versionCode 23）
 - **修复 Watchdog AB-BA 死锁**：将热路径配置读取改为 AtomicReference<Snapshot> 无锁快照读取，IPC 同步移至后台单线程执行器并加 single-flight 合并门控，避免 getApplicationInfo() 等 Hook 持锁调用 ContentResolver 引发 system_server 软重启。
 - **跨进程身份清理**：在 system_server 侧调用外部 Provider 时使用 Binder.clearCallingIdentity() / estoreCallingIdentity() 保护调用身份。

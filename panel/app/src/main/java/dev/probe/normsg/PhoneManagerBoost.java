@@ -16,9 +16,6 @@ import java.lang.reflect.Modifier;
 
 import org.json.JSONArray;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Phone manager's own scan result: the circle is always 100 and the virus pages never report a hit.
@@ -80,13 +77,13 @@ final class PhoneManagerBoost {
      */
     private static void hookScoreCircle(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(SCAN_CIRCLE, cl, "m",
+            XposedCompat.findAndHookMethod(SCAN_CIRCLE, cl, "m",
                     int.class, boolean.class, Long.class, boolean.class,
-                    new XC_MethodHook() {
+                    new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             if (!BoostFlags.fullScore()) return;
-                            p.args[0] = 100;
+                            p.setArg(0, 100);
                         }
                     });
             Log.i(TAG, "PM score circle -> 100 hooked");
@@ -98,11 +95,11 @@ final class PhoneManagerBoost {
     /** vo5.k(int) adds a negative module score to the displayed total; zero it so the total stays 100. */
     private static void hookMainScoreAdd(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod("vo5", cl, "k", int.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod("vo5", cl, "k", int.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!BoostFlags.fullScore()) return;
-                    p.args[0] = 0;
+                    p.setArg(0, 0);
                 }
             });
             Log.i(TAG, "PM main score add -> 0 hooked");
@@ -115,9 +112,9 @@ final class PhoneManagerBoost {
     private static void hookVirusCounts(ClassLoader cl) {
         for (String name : new String[]{"g", "h", "i"}) {
             try {
-                XposedHelpers.findAndHookMethod(VIRUS_REPO, cl, name, new XC_MethodHook() {
+                XposedCompat.findAndHookMethod(VIRUS_REPO, cl, name, new XposedCompat.HookCallback() {
                     @Override
-                    protected void afterHookedMethod(MethodHookParam p) {
+                    protected void after(XposedCompat.Param p) {
                         if (!BoostFlags.virusSafe()) return;
                         p.setResult(0);
                     }
@@ -135,7 +132,7 @@ final class PhoneManagerBoost {
      */
     private static void hookVirusRepoLists(ClassLoader cl) {
         try {
-            Class<?> repo = XposedHelpers.findClass(VIRUS_REPO, cl);
+            Class<?> repo = XposedCompat.findClass(VIRUS_REPO, cl);
             int n = 0;
             for (Method m : repo.getDeclaredMethods()) {
                 if (m.getParameterCount() != 0) continue;
@@ -143,9 +140,9 @@ final class PhoneManagerBoost {
                 if (!List.class.isAssignableFrom(rt) && !Map.class.isAssignableFrom(rt)) continue;
                 final Class<?> retType = rt;
                 final String label = "repo#" + m.getName();
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
                     @Override
-                    protected void afterHookedMethod(MethodHookParam p) {
+                    protected void after(XposedCompat.Param p) {
                         if (!BoostFlags.virusSafe()) return;
                         p.setResult(emptyCollectionFor(retType));
                     }
@@ -167,24 +164,24 @@ final class PhoneManagerBoost {
                 APP_RISK_PKG_PROVIDER}) {
             Class<?> cls;
             try {
-                cls = XposedHelpers.findClass(clsName, cl);
+                cls = XposedCompat.findClass(clsName, cl);
             } catch (Throwable t) {
                 Log.i(TAG, "PM provider skip " + clsName + ": " + t);
                 continue;
             }
             try {
-                XposedBridge.hookAllMethods(cls, "query", new XC_MethodHook() {
+                XposedCompat.hookAllMethods(cls, "query", new XposedCompat.HookCallback() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
+                    protected void before(XposedCompat.Param p) {
                         if (!shouldFilterPmRisk()) return;
                         String[] proj = p.args != null && p.args.length > 1 && p.args[1] instanceof String[]
                                 ? (String[]) p.args[1] : new String[0];
                         p.setResult(new MatrixCursor(proj));
                     }
                 });
-                XposedBridge.hookAllMethods(cls, "call", new XC_MethodHook() {
+                XposedCompat.hookAllMethods(cls, "call", new XposedCompat.HookCallback() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
+                    protected void before(XposedCompat.Param p) {
                         if (!shouldFilterPmRisk()) return;
                         String method = p.args != null && p.args.length > 0 && p.args[0] instanceof String
                                 ? ((String) p.args[0]).toLowerCase(Locale.ROOT) : "";
@@ -209,15 +206,15 @@ final class PhoneManagerBoost {
     private static void hookRiskAppTipsCardProvider(ClassLoader cl) {
         Class<?> cls;
         try {
-            cls = XposedHelpers.findClass(RISK_APP_TIPS_CARD_PROVIDER, cl);
+            cls = XposedCompat.findClass(RISK_APP_TIPS_CARD_PROVIDER, cl);
         } catch (Throwable t) {
             Log.i(TAG, "PM RiskAppTipsCardProvider skip: " + t);
             return;
         }
         try {
-            XposedBridge.hookAllMethods(cls, "query", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "query", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilterPmRisk()) return;
                     Uri uri = p.args != null && p.args.length > 0 && p.args[0] instanceof Uri
                             ? (Uri) p.args[0] : null;
@@ -229,9 +226,9 @@ final class PhoneManagerBoost {
                     safeXLogThrottled("PM RiskAppTipsCardProvider.query -> empty: " + uriStr);
                 }
             });
-            XposedBridge.hookAllMethods(cls, "call", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "call", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilterPmRisk()) return;
                     String method = p.args != null && p.args.length > 0 && p.args[0] instanceof String
                             ? ((String) p.args[0]).toLowerCase(Locale.ROOT) : "";
@@ -255,14 +252,14 @@ final class PhoneManagerBoost {
     private static void hookGrayProductProvider(ClassLoader cl) {
         Class<?> cls;
         try {
-            cls = XposedHelpers.findClass(GRAY_PRODUCT_PROVIDER, cl);
+            cls = XposedCompat.findClass(GRAY_PRODUCT_PROVIDER, cl);
         } catch (Throwable t) {
             Log.i(TAG, "PM GrayProductProvider skip: " + t);
             return;
         }
-        XC_MethodHook hook = new XC_MethodHook() {
+        XposedCompat.HookCallback hook = new XposedCompat.HookCallback() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam p) {
+            protected void before(XposedCompat.Param p) {
                 if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof Uri)) return;
                 if (!shouldFilterPmRisk()) return;
                 String uriStr = ((Uri) p.args[0]).toString().toLowerCase(Locale.ROOT);
@@ -280,7 +277,7 @@ final class PhoneManagerBoost {
         int hooked = 0;
         for (String methodName : new String[]{"query", "queryInternal"}) {
             try {
-                hooked += XposedBridge.hookAllMethods(cls, methodName, hook).size();
+                hooked += XposedCompat.hookAllMethods(cls, methodName, hook).size();
             } catch (Throwable t) {
                 Log.i(TAG, "PM GrayProductProvider." + methodName + " hook skip: " + t);
             }
@@ -292,10 +289,10 @@ final class PhoneManagerBoost {
     /** Safe diagnostic & interception hook on RiskAppTipsActivity (PM 17.12.1). */
     private static void hookRiskAppTipsActivity(ClassLoader cl) {
         try {
-            Class<?> act = XposedHelpers.findClass(RISK_APP_TIPS_ACTIVITY, cl);
-            XposedHelpers.findAndHookMethod(act, "onCreate", Bundle.class, new XC_MethodHook() {
+            Class<?> act = XposedCompat.findClass(RISK_APP_TIPS_ACTIVITY, cl);
+            XposedCompat.findAndHookMethod(act, "onCreate", Bundle.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     try {
                         if (!(p.thisObject instanceof android.app.Activity)) return;
                         android.app.Activity a = (android.app.Activity) p.thisObject;
@@ -353,10 +350,10 @@ final class PhoneManagerBoost {
     private static void hookPermissionGuide(ClassLoader cl) {
         for (final String clsName : PERM_GUIDE_CANDIDATES) {
             try {
-                Class<?> act = XposedHelpers.findClass(clsName, cl);
-                XposedHelpers.findAndHookMethod(act, "onCreate", Bundle.class, new XC_MethodHook() {
+                Class<?> act = XposedCompat.findClass(clsName, cl);
+                XposedCompat.findAndHookMethod(act, "onCreate", Bundle.class, new XposedCompat.HookCallback() {
                     @Override
-                    protected void afterHookedMethod(MethodHookParam p) {
+                    protected void after(XposedCompat.Param p) {
                         safeXLog("PM perm guide opened: " + clsName);
                     }
                 });
@@ -377,7 +374,7 @@ final class PhoneManagerBoost {
 
     private static void safeXLog(String msg) {
         try {
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }
@@ -386,9 +383,9 @@ final class PhoneManagerBoost {
     private static void hookVirusViewModel(ClassLoader cl) {
         for (String name : new String[]{"r", "n"}) {
             try {
-                XposedHelpers.findAndHookMethod(VIRUS_VM, cl, name, new XC_MethodHook() {
+                XposedCompat.findAndHookMethod(VIRUS_VM, cl, name, new XposedCompat.HookCallback() {
                     @Override
-                    protected void afterHookedMethod(MethodHookParam p) {
+                    protected void after(XposedCompat.Param p) {
                         if (!BoostFlags.virusSafe()) return;
                         p.setResult(0);
                     }
@@ -404,9 +401,9 @@ final class PhoneManagerBoost {
 
     private static void hookEmptyList(String name, Class<?> type, ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(VIRUS_VM, cl, name, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(VIRUS_VM, cl, name, new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     if (!BoostFlags.virusSafe()) return;
                     try {
                         p.setResult(type.getDeclaredConstructor().newInstance());
@@ -426,29 +423,29 @@ final class PhoneManagerBoost {
      */
     private static void hookInstallRisk(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromVirusList",
-                    List.class, int.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromVirusList",
+                    List.class, int.class, new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             recordRiskList(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
                         }
                     });
-            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskJsonArrayFromTypeMap",
-                    Map.class, int.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(RISK_DETECT, cl, "getRiskJsonArrayFromTypeMap",
+                    Map.class, int.class, new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             recordRiskMap(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
                         }
                     });
-            Class<?> teeResult = XposedHelpers.findClass("gk5", cl);
-            XposedHelpers.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromTeeData",
-                    List.class, teeResult, int.class, new XC_MethodHook() {
+            Class<?> teeResult = XposedCompat.findClass("gk5", cl);
+            XposedCompat.findAndHookMethod(RISK_DETECT, cl, "getRiskArrayFromTeeData",
+                    List.class, teeResult, int.class, new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             recordRiskList(p.args.length > 0 ? p.args[0] : null, "RiskDetectDataProvider");
                             if (!BoostFlags.installRisk()) return;
                             p.setResult(new JSONArray());
@@ -466,11 +463,11 @@ final class PhoneManagerBoost {
      */
     private static void hookRealTimeInstallScan(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(RT_MONITOR, cl, "a",
+            XposedCompat.findAndHookMethod(RT_MONITOR, cl, "a",
                     android.content.Context.class, String.class, boolean.class, boolean.class,
-                    new XC_MethodHook() {
+                    new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             if (p.args.length > 1 && p.args[1] instanceof String) {
                                 String pkg = (String) p.args[1];
                                 if (CapturedRiskStore.isValidPackageName(pkg)) {
@@ -496,7 +493,7 @@ final class PhoneManagerBoost {
                     CapturedRiskStore.recordFromHook((String) item, source);
                 } else if (item != null) {
                     try {
-                        Object pkg = XposedHelpers.callMethod(item, "getPackageName");
+                        Object pkg = XposedCompat.callMethod(item, "getPackageName");
                         if (pkg instanceof String && CapturedRiskStore.isValidPackageName((String) pkg)) {
                             CapturedRiskStore.recordFromHook((String) pkg, source);
                         }
@@ -531,15 +528,15 @@ final class PhoneManagerBoost {
                 "com.oplus.phonemanager.aivoicecalldetect.utils.a",
                 "com.oplus.phonemanager.aivoicecalldetect.utils.b"}) {
             try {
-                Class<?> c = XposedHelpers.findClass(cls, cl);
+                Class<?> c = XposedCompat.findClass(cls, cl);
                 int n = 0;
                 for (Method m : c.getDeclaredMethods()) {
                     if (!Modifier.isStatic(m.getModifiers())) continue;
                     if (m.getReturnType() != void.class) continue;
                     final String label = cls.substring(cls.lastIndexOf('.') + 1) + "#" + m.getName();
-                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             if (!Config.isAntiFraud()) return;
                             p.setResult(null);
                             Log.w(TAG, "AFB silence " + label);

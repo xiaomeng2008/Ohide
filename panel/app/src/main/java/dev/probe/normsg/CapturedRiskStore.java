@@ -24,8 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
-import de.robv.android.xposed.XposedBridge;
-
 /**
  * Manages captured risk package records and the user-controlled hide blacklist.
  * Compatible with ContentProvider IPC and safe against any missing/corrupt prefs.
@@ -150,7 +148,7 @@ public final class CapturedRiskStore {
             Set<String> set = parseBlacklist(p.getString(Settings.KEY_PKG_HIDE_BLACKLIST, ""));
             boolean added = set.add(clean);
             if (added) {
-                p.edit().putString(Settings.KEY_PKG_HIDE_BLACKLIST, serializeBlacklist(set)).apply();
+                Settings.putString(ctx, Settings.KEY_PKG_HIDE_BLACKLIST, serializeBlacklist(set));
             }
             return added;
         } catch (Throwable t) {
@@ -166,7 +164,7 @@ public final class CapturedRiskStore {
             Set<String> set = parseBlacklist(p.getString(Settings.KEY_PKG_HIDE_BLACKLIST, ""));
             boolean removed = set.remove(pkg.trim());
             if (removed) {
-                p.edit().putString(Settings.KEY_PKG_HIDE_BLACKLIST, serializeBlacklist(set)).apply();
+                Settings.putString(ctx, Settings.KEY_PKG_HIDE_BLACKLIST, serializeBlacklist(set));
             }
             return removed;
         } catch (Throwable t) {
@@ -198,7 +196,7 @@ public final class CapturedRiskStore {
     public static synchronized void clearCaptured(Context ctx) {
         if (ctx == null) return;
         try {
-            Settings.of(ctx).edit().putString(Settings.KEY_PKG_HIDE_CAPTURED, "[]").apply();
+            Settings.putString(ctx, Settings.KEY_PKG_HIDE_CAPTURED, "[]");
         } catch (Throwable ignore) {
         }
     }
@@ -226,7 +224,7 @@ public final class CapturedRiskStore {
                 o.put("ts", item.ts);
                 arr.put(o);
             }
-            p.edit().putString(Settings.KEY_PKG_HIDE_CAPTURED, arr.toString()).apply();
+            Settings.putString(ctx, Settings.KEY_PKG_HIDE_CAPTURED, arr.toString());
 
             boolean autoAdd = p.getBoolean(Settings.KEY_PKG_HIDE_AUTO_ADD, false);
             if (autoAdd && !isProtectedPackage(ctx, clean, null)) {
@@ -327,7 +325,7 @@ public final class CapturedRiskStore {
         if (!LAST_REPORT_WARN_MS.compareAndSet(prev, now)) return;
         try {
             Log.w(TAG, msg + " (fail #" + fails + ")");
-            XposedBridge.log("NormsgProbe: " + msg + " (fail #" + fails + ")");
+            XposedCompat.log(msg + " (fail #" + fails + ")");
         } catch (Throwable ignore) {
         }
     }

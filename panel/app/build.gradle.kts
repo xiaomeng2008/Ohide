@@ -12,8 +12,8 @@ android {
         applicationId = "dev.probe.normsg"
         minSdk = 33
         targetSdk = 37
-        versionCode = 23
-        versionName = "1.3.15-beta.1"
+        versionCode = 24
+        versionName = "1.3.15-beta.2"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -49,7 +49,8 @@ android {
 
 
 dependencies {
-    compileOnly("de.robv.android.xposed:api:82")
+    compileOnly("io.github.libxposed:api:101.0.1")
+    implementation("io.github.libxposed:service:101.0.0")
 
     // DexKit: locate obfuscated host entries at runtime instead of hard-coding R8 names.
     implementation("org.luckypray:dexkit:2.3.1")

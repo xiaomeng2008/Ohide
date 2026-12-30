@@ -14,7 +14,6 @@ dependencyResolutionManagement {
         maven("https://maven.aliyun.com/repository/public")
         google()
         mavenCentral()
-        maven("https://api.xposed.info/")
     }
 }
 rootProject.name = "NormsgGuard"

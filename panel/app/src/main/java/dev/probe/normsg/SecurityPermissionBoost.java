@@ -12,9 +12,6 @@ import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.Locale;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Hooks for com.oplus.securitypermission (17.02.002) which owns 風險應用程式權限管控
@@ -64,15 +61,15 @@ final class SecurityPermissionBoost {
     private static void hookProvider(ClassLoader cl) {
         Class<?> cls;
         try {
-            cls = XposedHelpers.findClass(PROVIDER, cl);
+            cls = XposedCompat.findClass(PROVIDER, cl);
         } catch (Throwable t) {
             Log.i(TAG, "SP provider skip: " + t);
             return;
         }
         try {
-            XposedBridge.hookAllMethods(cls, "query", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "query", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     Uri uri = p.args != null && p.args.length > 0 && p.args[0] instanceof Uri
                             ? (Uri) p.args[0] : null;
@@ -84,9 +81,9 @@ final class SecurityPermissionBoost {
                     safeXLogThrottled("SP AppControlCenterProvider.query -> empty: " + uriStr);
                 }
             });
-            XposedBridge.hookAllMethods(cls, "call", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "call", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String method = p.args != null && p.args.length > 0 && p.args[0] instanceof String
                             ? ((String) p.args[0]) : "";
@@ -111,7 +108,7 @@ final class SecurityPermissionBoost {
     private static void hookControlSharedPrefs(ClassLoader cl) {
         Class<?> impl;
         try {
-            impl = XposedHelpers.findClass("android.app.SharedPreferencesImpl", cl);
+            impl = XposedCompat.findClass("android.app.SharedPreferencesImpl", cl);
             sPrefsFileField = impl.getDeclaredField("mFile");
             sPrefsFileField.setAccessible(true);
         } catch (Throwable t) {
@@ -119,9 +116,9 @@ final class SecurityPermissionBoost {
             return;
         }
         try {
-            XposedHelpers.findAndHookMethod(impl, "getAll", new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(impl, "getAll", new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String name = prefFileName(p.thisObject);
                     if (name == null) return;
@@ -129,9 +126,9 @@ final class SecurityPermissionBoost {
                     safeXLogThrottled("SP prefs getAll -> empty: " + name);
                 }
             });
-            XposedHelpers.findAndHookMethod(impl, "contains", String.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(impl, "contains", String.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String name = prefFileName(p.thisObject);
                     if (name == null) return;
@@ -139,9 +136,9 @@ final class SecurityPermissionBoost {
                     safeXLogThrottled("SP prefs contains -> false: " + name);
                 }
             });
-            XposedHelpers.findAndHookMethod(impl, "getString", String.class, String.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(impl, "getString", String.class, String.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String name = prefFileName(p.thisObject);
                     if (name == null) return;
@@ -149,9 +146,9 @@ final class SecurityPermissionBoost {
                     safeXLogThrottled("SP prefs getString -> def: " + name);
                 }
             });
-            XposedHelpers.findAndHookMethod(impl, "getStringSet", String.class, java.util.Set.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(impl, "getStringSet", String.class, java.util.Set.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     String name = prefFileName(p.thisObject);
                     if (name == null) return;
@@ -170,11 +167,11 @@ final class SecurityPermissionBoost {
     private static void hookRiskAppPreference(ClassLoader cl) {
         final String prefClsName = "com.oplusos.securitypermission.appcontrolcenter.widget.RiskAppPreference";
         try {
-            final Class<?> riskPref = XposedHelpers.findClass(prefClsName, cl);
-            Class<?> pg = XposedHelpers.findClass("androidx.preference.PreferenceGroup", cl);
-            XposedBridge.hookAllMethods(pg, "addPreference", new XC_MethodHook() {
+            final Class<?> riskPref = XposedCompat.findClass(prefClsName, cl);
+            Class<?> pg = XposedCompat.findClass("androidx.preference.PreferenceGroup", cl);
+            XposedCompat.hookAllMethods(pg, "addPreference", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!shouldFilter()) return;
                     if (p.args != null && p.args.length > 0 && p.args[0] != null
                             && riskPref.isInstance(p.args[0])) {
@@ -193,10 +190,10 @@ final class SecurityPermissionBoost {
     /** Diagnostic hook on RiskAppsControlActivity.onCreate(Bundle). */
     private static void hookRiskAppsActivity(ClassLoader cl) {
         try {
-            Class<?> act = XposedHelpers.findClass(RISK_APPS_ACTIVITY, cl);
-            XposedHelpers.findAndHookMethod(act, "onCreate", Bundle.class, new XC_MethodHook() {
+            Class<?> act = XposedCompat.findClass(RISK_APPS_ACTIVITY, cl);
+            XposedCompat.findAndHookMethod(act, "onCreate", Bundle.class, new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     try {
                         String action = null;
                         if (p.thisObject instanceof Activity) {
@@ -258,7 +255,7 @@ final class SecurityPermissionBoost {
 
     private static void safeXLog(String msg) {
         try {
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }

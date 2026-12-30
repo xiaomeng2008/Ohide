@@ -10,14 +10,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedModule;
 
 /**
- * Lean Xposed entry focused exclusively on OPPO Phone Manager and Family Guard:
+ * Lean libxposed API 101 entry focused exclusively on OPPO Phone Manager and Family Guard:
  *
  *  - AppRiskProvider.call -> ret=-3 ("no comparable data")
  *  - AntiFraud reporting silence
@@ -28,7 +24,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * WeChat-specific hooks and duplicated hiding layers were removed so this module
  * pairs cleanly with unmodified upstream mfxiao wxhelper_zygisk_hide.
  */
-public final class ProbeHook implements IXposedHookLoadPackage {
+public final class ProbeHook extends XposedModule {
 
     private static final String TAG = "NormsgProbe";
     private static final String PM = "com.coloros.phonemanager";
@@ -60,186 +56,205 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     private static final int MAX_BYTES = 32;
 
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
-        Config.load();
-        Log.i(TAG, "loaded " + lp.packageName);
-        try {
-            XposedBridge.log("NormsgProbe: loaded " + lp.packageName);
-        } catch (Throwable ignore) {
-        }
+    public void onModuleLoaded(ModuleLoadedParam param) {
+        XposedCompat.attach(this);
+        Config.ensureRemotePrefsAttached();
+        PackageHideConfig.ensureRemotePrefsAttached();
+        Log.i(TAG, "module loaded in " + param.getProcessName()
+                + " (systemServer=" + param.isSystemServer() + ")");
+        XposedCompat.log("module loaded in " + param.getProcessName());
+    }
 
-        if ("android".equals(lp.packageName)) {
-            try {
-                MemoryAlertBlock.installSystemServer(lp.classLoader);
-            } catch (Throwable t) {
-                Log.e(TAG, "MemoryAlertBlock system_server install failed: " + t);
-            }
+    @Override
+    public void onSystemServerStarting(SystemServerStartingParam param) {
+        XposedCompat.attach(this);
+        Config.load();
+        PackageHideConfig.ensureRemotePrefsAttached();
+        Log.i(TAG, "system_server starting");
+        XposedCompat.log("system_server starting");
+        try {
+            MemoryAlertBlock.installSystemServer(param.getClassLoader());
+        } catch (Throwable t) {
+            Log.e(TAG, "MemoryAlertBlock system_server install failed: " + t);
+        }
+    }
+
+    @Override
+    public void onPackageReady(PackageReadyParam param) {
+        XposedCompat.attach(this);
+        String pkg = param.getPackageName();
+        ClassLoader cl = param.getClassLoader();
+        Config.load();
+        Log.i(TAG, "loaded " + pkg);
+        XposedCompat.log("loaded " + pkg);
+
+        if ("android".equals(pkg)) {
             return;
         }
 
-        if (PackageHideConfig.isTarget(lp.packageName)) {
+        if (PackageHideConfig.isTarget(pkg)) {
             try {
-                PackageHideHook.install(lp.classLoader, lp.packageName);
+                PackageHideHook.install(cl, pkg);
             } catch (Throwable t) {
                 Log.e(TAG, "PackageHideHook install failed: " + t);
             }
         }
 
-        if (PM.equals(lp.packageName)) {
+        if (PM.equals(pkg)) {
             logPhoneManagerVersion();
-            hookAppRiskProvider(lp);
-            if (Config.isVerifyApp()) hookVerifyApp(lp);
+            hookAppRiskProvider(cl);
+            if (Config.isVerifyApp()) hookVerifyApp(cl);
             try {
-                AntiFraud.install(lp.classLoader);
+                AntiFraud.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "AntiFraud install failed: " + t);
             }
             try {
-                PhoneManagerBoost.install(lp.classLoader);
+                PhoneManagerBoost.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "PhoneManagerBoost install failed: " + t);
             }
             try {
-                MemoryAlertBlock.install(lp.classLoader);
+                MemoryAlertBlock.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "MemoryAlertBlock install failed: " + t);
             }
-        } else if (FAMILY.equals(lp.packageName)) {
+        } else if (FAMILY.equals(pkg)) {
             try {
-                FamilyGuardBlock.install(lp.classLoader);
+                FamilyGuardBlock.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "FamilyGuardBlock install failed: " + t);
             }
-        } else if (SECURITY_GUARD.equals(lp.packageName)) {
+        } else if (SECURITY_GUARD.equals(pkg)) {
             try {
-                SecurityGuardBoost.install(lp.classLoader);
+                SecurityGuardBoost.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "SecurityGuardBoost install failed: " + t);
             }
-        } else if (SECURITY_PERMISSION.equals(lp.packageName)) {
+        } else if (SECURITY_PERMISSION.equals(pkg)) {
             try {
-                SecurityPermissionBoost.install(lp.classLoader);
+                SecurityPermissionBoost.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "SecurityPermissionBoost install failed: " + t);
             }
-        } else if (SAFE_CENTER.equals(lp.packageName)) {
+        } else if (SAFE_CENTER.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installSafeCenter(lp.classLoader);
+                SystemTelemetryHooks.installSafeCenter(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "SafeCenter hook install failed: " + t);
             }
-        } else if (DIRECT_SERVICE.equals(lp.packageName)) {
+        } else if (DIRECT_SERVICE.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installDirectService(lp.classLoader);
+                SystemTelemetryHooks.installDirectService(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "DirectService hook install failed: " + t);
             }
-        } else if (MARKET.equals(lp.packageName)) {
+        } else if (MARKET.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installMarket(lp.classLoader);
+                SystemTelemetryHooks.installMarket(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Market hook install failed: " + t);
             }
-        } else if (BATTERY.equals(lp.packageName)) {
+        } else if (BATTERY.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installBattery(lp.classLoader);
-                MemoryAlertBlock.install(lp.classLoader);
+                SystemTelemetryHooks.installBattery(cl);
+                MemoryAlertBlock.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Battery hook install failed: " + t);
             }
-        } else if (DRS.equals(lp.packageName)) {
+        } else if (DRS.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installDrs(lp.classLoader);
+                SystemTelemetryHooks.installDrs(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "DRS hook install failed: " + t);
             }
-        } else if (DEEPTHINKER.equals(lp.packageName)) {
+        } else if (DEEPTHINKER.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installDeepThinker(lp.classLoader);
+                SystemTelemetryHooks.installDeepThinker(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "DeepThinker hook install failed: " + t);
             }
-        } else if (METIS.equals(lp.packageName)) {
+        } else if (METIS.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installMetis(lp.classLoader);
+                SystemTelemetryHooks.installMetis(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Metis hook install failed: " + t);
             }
-        } else if (CLOUD.equals(lp.packageName)) {
+        } else if (CLOUD.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installCloud(lp.classLoader);
+                SystemTelemetryHooks.installCloud(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Cloud hook install failed: " + t);
             }
-        } else if (GAMES.equals(lp.packageName)) {
+        } else if (GAMES.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installGames(lp.classLoader);
+                SystemTelemetryHooks.installGames(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Games hook install failed: " + t);
             }
-        } else if (GAME_CENTER.equals(lp.packageName)) {
+        } else if (GAME_CENTER.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installGameCenter(lp.classLoader);
+                SystemTelemetryHooks.installGameCenter(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "GameCenter hook install failed: " + t);
             }
-        } else if (STATISTICS_ROM.equals(lp.packageName)) {
+        } else if (STATISTICS_ROM.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installStatisticsRom(lp.classLoader);
+                SystemTelemetryHooks.installStatisticsRom(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "StatisticsRom hook install failed: " + t);
             }
-        } else if (OLC.equals(lp.packageName)) {
+        } else if (OLC.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installOlc(lp.classLoader);
+                SystemTelemetryHooks.installOlc(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "OLC hook install failed: " + t);
             }
-        } else if (MCS.equals(lp.packageName)) {
+        } else if (MCS.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installMcs(lp.classLoader);
+                SystemTelemetryHooks.installMcs(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "MCS hook install failed: " + t);
             }
-        } else if (ATHENA.equals(lp.packageName)) {
+        } else if (ATHENA.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installAthena(lp.classLoader);
+                SystemTelemetryHooks.installAthena(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Athena hook install failed: " + t);
             }
-        } else if (PANTANAL_UMS.equals(lp.packageName)) {
+        } else if (PANTANAL_UMS.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installPantanalUms(lp.classLoader);
+                SystemTelemetryHooks.installPantanalUms(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "PantanalUms hook install failed: " + t);
             }
-        } else if (GLEANER.equals(lp.packageName)) {
+        } else if (GLEANER.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installGleanerService(lp.classLoader);
+                SystemTelemetryHooks.installGleanerService(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "GleanerService hook install failed: " + t);
             }
-        } else if (ACCESSORY.equals(lp.packageName)) {
+        } else if (ACCESSORY.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installAccessory(lp.classLoader);
+                SystemTelemetryHooks.installAccessory(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Accessory hook install failed: " + t);
             }
-        } else if (THIRDKIT.equals(lp.packageName)) {
+        } else if (THIRDKIT.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installThirdKit(lp.classLoader);
+                SystemTelemetryHooks.installThirdKit(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "ThirdKit hook install failed: " + t);
             }
-        } else if (OCS_OPEN_CAPABILITY.equals(lp.packageName)) {
+        } else if (OCS_OPEN_CAPABILITY.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installOcsOpenCapability(lp.classLoader);
+                SystemTelemetryHooks.installOcsOpenCapability(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "OcsOpenCapability hook install failed: " + t);
             }
-        } else if (SUBSYS.equals(lp.packageName)) {
+        } else if (SUBSYS.equals(pkg)) {
             try {
-                SystemTelemetryHooks.installSubsys(lp.classLoader);
+                SystemTelemetryHooks.installSubsys(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "Subsys hook install failed: " + t);
             }
@@ -248,14 +263,14 @@ public final class ProbeHook implements IXposedHookLoadPackage {
 
     // ------------------------------------------------------ phone manager
 
-    private void hookAppRiskProvider(XC_LoadPackage.LoadPackageParam lp) {
+    private void hookAppRiskProvider(ClassLoader cl) {
         try {
-            XposedBridge.hookAllMethods(
-                    XposedHelpers.findClass(PROVIDER, lp.classLoader),
+            XposedCompat.hookAllMethods(
+                    XposedCompat.findClass(PROVIDER, cl),
                     "call",
-                    new XC_MethodHook() {
+                    new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             Log.i(TAG, "PM -> AppRiskProvider.call"
                                     + " | method=" + one(p.args.length > 0 ? p.args[0] : null)
                                     + " | arg=" + one(p.args.length > 1 ? p.args[1] : null)
@@ -306,7 +321,7 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     private static Object buildNotCompared(Object provider, String method) {
         try {
             ClassLoader cl = provider != null ? provider.getClass().getClassLoader() : null;
-            Class<?> od = XposedHelpers.findClass(
+            Class<?> od = XposedCompat.findClass(
                     "com.oplus.phonemanager.virusdetect.proto.AppRiskResult$OutputData", cl);
 
             Object builder = null;
@@ -418,7 +433,7 @@ public final class ProbeHook implements IXposedHookLoadPackage {
      * VerifyAppResolver (cached DexKit result -> signature reflection -> known names); a background
      * DexKit scan installs the hook as soon as it has found the method.
      */
-    private void hookVerifyApp(XC_LoadPackage.LoadPackageParam lp) {
+    private void hookVerifyApp(ClassLoader cl) {
         final Set<Method> hooked = Collections.synchronizedSet(new HashSet<>());
         final kotlin.jvm.functions.Function1<Method, kotlin.Unit> installer = m -> {
             if (hooked.add(m)) {
@@ -427,25 +442,25 @@ public final class ProbeHook implements IXposedHookLoadPackage {
             }
             return kotlin.Unit.INSTANCE;
         };
-        Method m = VerifyAppResolver.INSTANCE.resolve(lp.classLoader);
+        Method m = VerifyAppResolver.INSTANCE.resolve(cl);
         if (m != null) installer.invoke(m);
         else Log.i(TAG, "verifyApp: not resolved yet, waiting for DexKit scan");
         // getVerifyApp is reached from the AppRisk flow in the :service process, so every PM
         // process may need the hook; the on-disk cache keeps the scan to one per host version.
-        VerifyAppResolver.INSTANCE.scheduleScan(lp.classLoader, installer);
+        VerifyAppResolver.INSTANCE.scheduleScan(cl, installer);
     }
 
     private void hookVerifyMethod(final Method m) {
         final boolean isStatic = Modifier.isStatic(m.getModifiers());
         final String name = m.getName();
-        XposedBridge.hookMethod(m, new XC_MethodHook() {
+        XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam p) {
+            protected void before(XposedCompat.Param p) {
                 Log.i(TAG, name + " <- args=" + dumpArgs(p.args));
                 Object r;
                 try {
-                    r = XposedBridge.invokeOriginalMethod(
-                            p.method, isStatic ? null : p.thisObject, p.args);
+                    r = XposedCompat.invokeOriginal(
+                            (Method) p.executable, isStatic ? null : p.thisObject, p.args);
                 } catch (Throwable t) {
                     Log.e(TAG, name + " invokeOriginal failed: " + t);
                     return;
@@ -459,9 +474,9 @@ public final class ProbeHook implements IXposedHookLoadPackage {
     /** Log the phone manager version so PM-side hook behaviour can be correlated. */
     private static void logPhoneManagerVersion() {
         try {
-            Class<?> at = XposedHelpers.findClass("android.app.ActivityThread", null);
+            Class<?> at = Class.forName("android.app.ActivityThread");
             android.content.Context ctx = (android.content.Context)
-                    XposedHelpers.callStaticMethod(at, "currentApplication");
+                    at.getMethod("currentApplication").invoke(null);
             if (ctx == null) return;
             android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(PM, 0);
             Log.i(TAG, "[PM] version " + pi.versionName + " (" + pi.getLongVersionCode() + ")");
@@ -481,7 +496,7 @@ public final class ProbeHook implements IXposedHookLoadPackage {
         for (Object o : l) {
             if (n++ > 0) sb.append(", ");
             try {
-                Object pkg = XposedHelpers.callMethod(o, "getPackageName");
+                Object pkg = XposedCompat.callMethod(o, "getPackageName");
                 sb.append(pkg);
             } catch (Throwable t) {
                 sb.append(one(o));

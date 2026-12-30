@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Settings.initRemoteService(this)
         val themeMode = UiPrefs.theme(this)
         val dark = isDarkTheme(themeMode)
         enableEdgeToEdge(
@@ -1216,7 +1217,7 @@ private fun HomeScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        HintText("开关改动后建议重启对应系统组件生效；如遇异常可临时执行 setprop debug.normsg.pkghide 0 关闭包名过滤。如需临时关闭包名过滤，请执行上述应急命令。")
+        HintText("开关改动后建议重启对应系统组件生效；如遇异常可临时执行 setprop debug.normsg.pkghide 0 关闭包名过滤。微信隐藏请继续搭配原版 wxhelper_zygisk_hide。")
     }
 }
 

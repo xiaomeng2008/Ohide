@@ -6,9 +6,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Lightweight, defensive, R8-proof hooks for additional ColorOS reporting and storage-alert
@@ -55,10 +52,10 @@ final class SystemTelemetryHooks {
 
     private static void hookAppSwitchService(ClassLoader cl, final String clsName, final String pkg) {
         try {
-            Class<?> svc = XposedHelpers.findClass(clsName, cl);
-            XposedBridge.hookAllMethods(svc, "onStartCommand", new XC_MethodHook() {
+            Class<?> svc = XposedCompat.findClass(clsName, cl);
+            XposedCompat.hookAllMethods(svc, "onStartCommand", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!Config.isAntiFraud() && !PackageHideConfig.isEnabledFor(pkg)) return;
                     p.setResult(Service.START_NOT_STICKY);
                     logThrottled("CDS AppSwitchService.onStartCommand suppressed");
@@ -90,10 +87,10 @@ final class SystemTelemetryHooks {
     static void installBattery(ClassLoader cl) {
         final String clsName = "com.oplus.storage.StorageMonitorDialogService";
         try {
-            Class<?> svc = XposedHelpers.findClass(clsName, cl);
-            XposedBridge.hookAllMethods(svc, "onStartCommand", new XC_MethodHook() {
+            Class<?> svc = XposedCompat.findClass(clsName, cl);
+            XposedCompat.hookAllMethods(svc, "onStartCommand", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!isNoMemAlert()) return;
                     if (p.thisObject instanceof Service) {
                         try {
@@ -105,9 +102,9 @@ final class SystemTelemetryHooks {
                     logThrottled("BAT StorageMonitorDialogService suppressed");
                 }
             });
-            XposedBridge.hookAllMethods(svc, "onBind", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(svc, "onBind", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!isNoMemAlert()) return;
                     p.setResult(null);
                     logThrottled("BAT StorageMonitorDialogService.onBind -> null");
@@ -309,10 +306,10 @@ final class SystemTelemetryHooks {
     static void installSubsys(ClassLoader cl) {
         final String label = "SUB DailyReportAlarm";
         try {
-            Class<?> am = XposedHelpers.findClass("android.app.AlarmManager", cl);
-            XC_MethodHook suppressDailyReport = new XC_MethodHook() {
+            Class<?> am = XposedCompat.findClass("android.app.AlarmManager", cl);
+            XposedCompat.HookCallback suppressDailyReport = new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!Config.isAntiFraud() || p.args == null) return;
                     for (Object arg : p.args) {
                         if ("DailyReportAlarm".equals(arg)) {
@@ -323,10 +320,10 @@ final class SystemTelemetryHooks {
                     }
                 }
             };
-            XposedBridge.hookAllMethods(am, "set", suppressDailyReport);
-            XposedBridge.hookAllMethods(am, "setWindow", suppressDailyReport);
-            XposedBridge.hookAllMethods(am, "setExact", suppressDailyReport);
-            XposedBridge.hookAllMethods(am, "setRepeating", suppressDailyReport);
+            XposedCompat.hookAllMethods(am, "set", suppressDailyReport);
+            XposedCompat.hookAllMethods(am, "setWindow", suppressDailyReport);
+            XposedCompat.hookAllMethods(am, "setExact", suppressDailyReport);
+            XposedCompat.hookAllMethods(am, "setRepeating", suppressDailyReport);
             Log.i(TAG, label + " hooked");
             safeXLog(label + " hooked");
         } catch (Throwable t) {
@@ -339,10 +336,10 @@ final class SystemTelemetryHooks {
     private static void hookSilentJobService(ClassLoader cl, final String clsName,
                                              final String label, final Predicate active) {
         try {
-            Class<?> svc = XposedHelpers.findClass(clsName, cl);
-            XposedBridge.hookAllMethods(svc, "onStartJob", new XC_MethodHook() {
+            Class<?> svc = XposedCompat.findClass(clsName, cl);
+            XposedCompat.hookAllMethods(svc, "onStartJob", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!active.test()) return;
                     p.setResult(Boolean.FALSE);
                     logThrottled(label + ".onStartJob suppressed");
@@ -358,10 +355,10 @@ final class SystemTelemetryHooks {
     private static void hookSilentService(ClassLoader cl, final String clsName,
                                           final String label, final Predicate active) {
         try {
-            Class<?> svc = XposedHelpers.findClass(clsName, cl);
-            XposedBridge.hookAllMethods(svc, "onStartCommand", new XC_MethodHook() {
+            Class<?> svc = XposedCompat.findClass(clsName, cl);
+            XposedCompat.hookAllMethods(svc, "onStartCommand", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!active.test()) return;
                     p.setResult(Service.START_NOT_STICKY);
                     logThrottled(label + ".onStartCommand suppressed");
@@ -392,15 +389,15 @@ final class SystemTelemetryHooks {
                                           final String label, final Predicate active) {
         Class<?> cls;
         try {
-            cls = XposedHelpers.findClass(clsName, cl);
+            cls = XposedCompat.findClass(clsName, cl);
         } catch (Throwable t) {
             Log.i(TAG, label + " skip: " + t.getClass().getSimpleName());
             return;
         }
         try {
-            XposedBridge.hookAllMethods(cls, "query", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "query", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!active.test()) return;
                     String[] proj = p.args != null && p.args.length > 1 && p.args[1] instanceof String[]
                             ? (String[]) p.args[1] : new String[0];
@@ -408,9 +405,9 @@ final class SystemTelemetryHooks {
                     logThrottled(label + ".query -> empty");
                 }
             });
-            XposedBridge.hookAllMethods(cls, "insert", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "insert", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!active.test()) return;
                     Uri uri = p.args != null && p.args.length > 0 && p.args[0] instanceof Uri
                             ? (Uri) p.args[0] : null;
@@ -418,9 +415,9 @@ final class SystemTelemetryHooks {
                     logThrottled(label + ".insert silenced");
                 }
             });
-            XposedBridge.hookAllMethods(cls, "call", new XC_MethodHook() {
+            XposedCompat.hookAllMethods(cls, "call", new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (!active.test()) return;
                     p.setResult(new Bundle());
                     logThrottled(label + ".call -> empty");
@@ -447,7 +444,7 @@ final class SystemTelemetryHooks {
 
     private static void safeXLog(String msg) {
         try {
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }

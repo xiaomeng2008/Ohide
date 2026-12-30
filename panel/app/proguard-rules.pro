@@ -1,8 +1,8 @@
-# Xposed entrypoints & module classes (never shrink or obfuscate hook targets/callbacks)
+# libxposed API / service & module classes (never shrink or obfuscate hook targets/callbacks)
 -keep class dev.probe.normsg.** { *; }
 -keep interface dev.probe.normsg.** { *; }
--dontwarn de.robv.android.xposed.**
--keep class de.robv.android.xposed.** { *; }
+-dontwarn io.github.libxposed.**
+-keep class io.github.libxposed.** { *; }
 
 # DexKit runtime lookup & JNI
 -keep class org.luckypray.dexkit.** { *; }

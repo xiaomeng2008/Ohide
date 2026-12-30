@@ -1,6 +1,7 @@
 package dev.probe.normsg;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -17,9 +18,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-
-import de.robv.android.xposed.XSharedPreferences;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * Hooked-process reader for package-hide toggles and blacklist.
@@ -91,11 +89,52 @@ final class PackageHideConfig {
     private static final AtomicBoolean PROVIDER_UNAVAILABLE = new AtomicBoolean(false);
     private static final AtomicLong LAST_WARN_MS = new AtomicLong(0L);
     private static volatile WeakReference<Context> lastContextRef;
-    private static volatile XSharedPreferences cachedXsp;
+    private static volatile SharedPreferences remotePrefs;
+    private static final AtomicBoolean REMOTE_LISTENER_REGISTERED = new AtomicBoolean(false);
+    private static final SharedPreferences.OnSharedPreferenceChangeListener REMOTE_LISTENER =
+            (sp, key) -> applyRemotePrefs(sp);
     private static volatile ExecutorService refreshExecutor;
     private static final Object EXECUTOR_LOCK = new Object();
 
     private PackageHideConfig() {}
+
+    static void ensureRemotePrefsAttached() {
+        SharedPreferences rp = remotePrefs;
+        if (rp == null) {
+            rp = XposedCompat.getRemotePreferences(Settings.PREFS);
+            if (rp == null) return;
+            remotePrefs = rp;
+        }
+        if (REMOTE_LISTENER_REGISTERED.compareAndSet(false, true)) {
+            try {
+                rp.registerOnSharedPreferenceChangeListener(REMOTE_LISTENER);
+            } catch (Throwable ignore) {
+                REMOTE_LISTENER_REGISTERED.set(false);
+            }
+        }
+        applyRemotePrefs(rp);
+    }
+
+    private static boolean applyRemotePrefs(SharedPreferences rp) {
+        if (rp == null) return false;
+        try {
+            if (rp.getAll().isEmpty()) {
+                return false;
+            }
+            boolean en = rp.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
+            Set<String> bl = Collections.unmodifiableSet(
+                    CapturedRiskStore.parseBlacklist(rp.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
+            Map<String, Boolean> t = new LinkedHashMap<>();
+            for (String key : TARGETS.values()) {
+                t.put(key, rp.getBoolean(key, true));
+            }
+            SNAPSHOT.set(new Snapshot(true, en, bl, Collections.unmodifiableMap(t)));
+            CONSECUTIVE_FAILURES.set(0);
+            return true;
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
 
     static boolean isTarget(String pkg) {
         return pkg != null && TARGETS.containsKey(pkg);
@@ -189,7 +228,27 @@ final class PackageHideConfig {
                 return;
             }
 
-            // 1) Primary source: ConfigProvider IPC (only when not tripped by Unknown authority).
+            // 1) Primary modern source: libxposed remote preferences (zero ContentResolver IPC).
+            SharedPreferences rp = remotePrefs;
+            if (rp == null) {
+                rp = XposedCompat.getRemotePreferences(Settings.PREFS);
+                if (rp != null) {
+                    remotePrefs = rp;
+                    if (REMOTE_LISTENER_REGISTERED.compareAndSet(false, true)) {
+                        try {
+                            rp.registerOnSharedPreferenceChangeListener(REMOTE_LISTENER);
+                        } catch (Throwable ignore) {
+                            REMOTE_LISTENER_REGISTERED.set(false);
+                        }
+                    }
+                }
+            }
+            if (rp != null && applyRemotePrefs(rp)) {
+                NEXT_REFRESH_MS.set(now + REFRESH_INTERVAL_MS * 2);
+                return;
+            }
+
+            // 2) Fallback A: ConfigProvider IPC (only when remote prefs are empty/unavailable).
             if (!PROVIDER_UNAVAILABLE.get()) {
                 Context app = resolveContext();
                 if (app != null) {
@@ -249,31 +308,6 @@ final class PackageHideConfig {
                 }
             }
 
-            // 2) Fallback A: XSharedPreferences (runs strictly on daemon thread, never blocks hooks).
-            try {
-                XSharedPreferences xsp = cachedXsp;
-                if (xsp == null) {
-                    xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
-                    cachedXsp = xsp;
-                }
-                xsp.reload();
-                if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                    boolean en = xsp.getBoolean(Settings.KEY_PKG_HIDE_ENABLED, true);
-                    Set<String> bl = Collections.unmodifiableSet(
-                            CapturedRiskStore.parseBlacklist(xsp.getString(Settings.KEY_PKG_HIDE_BLACKLIST, "")));
-                    Map<String, Boolean> t = new LinkedHashMap<>();
-                    for (String key : TARGETS.values()) {
-                        t.put(key, xsp.getBoolean(key, true));
-                    }
-                    SNAPSHOT.set(new Snapshot(true, en, bl, Collections.unmodifiableMap(t)));
-                    NEXT_REFRESH_MS.set(now + (PROVIDER_UNAVAILABLE.get() ? REFRESH_INTERVAL_MS * 2 : backoffFor(CONSECUTIVE_FAILURES.get())));
-                    warnThrottled(now, CONSECUTIVE_FAILURES.get(), "PkgHide <- XSharedPreferences fallback (blacklist=" + bl.size() + ")");
-                    return;
-                }
-            } catch (Throwable t) {
-                warnThrottled(now, CONSECUTIVE_FAILURES.get(), "PkgHide XSharedPreferences fallback failed: " + t);
-            }
-
             // 3) Fallback B: system property blacklist (debug.normsg.blacklist) if forwarded by script.
             String pList = readProp("debug.normsg.blacklist");
             if (!pList.isEmpty()) {
@@ -313,7 +347,7 @@ final class PackageHideConfig {
         if (!LAST_WARN_MS.compareAndSet(prev, now)) return;
         try {
             android.util.Log.w("NormsgProbe", msg);
-            XposedBridge.log("NormsgProbe: " + msg);
+            XposedCompat.log(msg);
         } catch (Throwable ignore) {
         }
     }

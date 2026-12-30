@@ -11,10 +11,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-
 /**
  * Filters PackageManager queries inside scoped OPPO/ColorOS security processes
  * according to the user's blacklist. Strictly fail-safe and re-entrancy guarded.
@@ -31,7 +27,7 @@ final class PackageHideHook {
         if (!PackageHideConfig.isTarget(callerPkg)) return;
         Class<?> apm;
         try {
-            apm = XposedHelpers.findClass(APM, cl);
+            apm = XposedCompat.findClass(APM, cl);
         } catch (Throwable t) {
             Log.i(TAG, "PkgHide skip class " + APM + ": " + t);
             return;
@@ -53,9 +49,9 @@ final class PackageHideHook {
 
     private static void hookList(Class<?> apm, String methodName, final String callerPkg, final ListKind kind) {
         try {
-            XposedBridge.hookAllMethods(apm, methodName, new XC_MethodHook() {
+            XposedCompat.hookAllMethods(apm, methodName, new XposedCompat.HookCallback() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
+                protected void after(XposedCompat.Param p) {
                     if (Boolean.TRUE.equals(IN_HOOK.get())) return;
                     if (p.hasThrowable()) return;
                     Object res = p.getResult();
@@ -97,9 +93,9 @@ final class PackageHideHook {
 
     private static void hookSingle(Class<?> apm, String methodName, final String callerPkg) {
         try {
-            XposedBridge.hookAllMethods(apm, methodName, new XC_MethodHook() {
+            XposedCompat.hookAllMethods(apm, methodName, new XposedCompat.HookCallback() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
+                protected void before(XposedCompat.Param p) {
                     if (Boolean.TRUE.equals(IN_HOOK.get())) return;
                     if (p.args == null || p.args.length == 0 || !(p.args[0] instanceof String)) return;
                     String pkg = (String) p.args[0];
@@ -145,7 +141,7 @@ final class PackageHideHook {
     private static Context extractContext(Object apmInstance) {
         if (apmInstance == null) return null;
         try {
-            Field f = XposedHelpers.findField(apmInstance.getClass(), "mContext");
+            Field f = XposedCompat.findField(apmInstance.getClass(), "mContext");
             Object c = f.get(apmInstance);
             return c instanceof Context ? (Context) c : null;
         } catch (Throwable ignore) {

@@ -1,6 +1,7 @@
 package dev.probe.normsg;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
@@ -12,9 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-
-import de.robv.android.xposed.XSharedPreferences;
-import de.robv.android.xposed.XposedBridge;
 
 /**
  * Runtime configuration of the hooked process (Phone Manager & Family Guard).
@@ -50,7 +48,10 @@ public final class Config {
     private static final AtomicInteger CONSECUTIVE_FAILURES = new AtomicInteger(0);
     private static final AtomicBoolean PROVIDER_UNAVAILABLE = new AtomicBoolean(false);
     private static final AtomicLong LAST_WARN_MS = new AtomicLong(0L);
-    private static volatile XSharedPreferences cachedXsp;
+    private static volatile SharedPreferences remotePrefs;
+    private static final AtomicBoolean REMOTE_LISTENER_REGISTERED = new AtomicBoolean(false);
+    private static final SharedPreferences.OnSharedPreferenceChangeListener REMOTE_LISTENER =
+            (sp, key) -> applyRemotePrefs(sp, false);
     private static volatile ExecutorService refreshExecutor;
     private static final Object EXECUTOR_LOCK = new Object();
     private static Method propGet;
@@ -64,7 +65,56 @@ public final class Config {
     public static boolean isVerifyApp() { scheduleEnsureIfNeeded(); return SNAPSHOT.get().verifyApp; }
 
     public static void load() {
+        ensureRemotePrefsAttached();
         scheduleEnsureIfNeeded();
+    }
+
+    static void ensureRemotePrefsAttached() {
+        SharedPreferences rp = remotePrefs;
+        if (rp == null) {
+            rp = XposedCompat.getRemotePreferences(Settings.PREFS);
+            if (rp == null) return;
+            remotePrefs = rp;
+        }
+        if (REMOTE_LISTENER_REGISTERED.compareAndSet(false, true)) {
+            try {
+                rp.registerOnSharedPreferenceChangeListener(REMOTE_LISTENER);
+            } catch (Throwable ignore) {
+                REMOTE_LISTENER_REGISTERED.set(false);
+            }
+        }
+        applyRemotePrefs(rp, true);
+    }
+
+    private static boolean applyRemotePrefs(SharedPreferences rp, boolean quietIfEmpty) {
+        if (rp == null) return false;
+        try {
+            if (rp.getAll().isEmpty()) {
+                return false;
+            }
+            boolean prov = rp.getBoolean(Settings.KEY_PROVIDER, true);
+            boolean af = rp.getBoolean(Settings.KEY_ANTI_FRAUD, true);
+            boolean nma = rp.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
+            boolean va = "1".equals(prop("debug.normsg.verifyapp", "0"));
+
+            Boolean pProvider = propBool("debug.normsg.provider");
+            Boolean pAntiFraud = propBool("debug.normsg.antifraud");
+            Boolean pNoMemAlert = propBool("debug.normsg.pmnomemalert");
+            if (pProvider != null) prov = pProvider;
+            if (pAntiFraud != null) af = pAntiFraud;
+            if (pNoMemAlert != null) nma = pNoMemAlert;
+
+            CONSECUTIVE_FAILURES.set(0);
+            SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
+            if (!quietIfEmpty) {
+                String msg = "config <- remote prefs update: " + summary();
+                android.util.Log.i("NormsgProbe", msg);
+                safeXLog(msg);
+            }
+            return true;
+        } catch (Throwable ignore) {
+            return false;
+        }
     }
 
     private static void scheduleEnsureIfNeeded() {
@@ -118,6 +168,28 @@ public final class Config {
             Boolean pAntiFraud = propBool("debug.normsg.antifraud");
             Boolean pNoMemAlert = propBool("debug.normsg.pmnomemalert");
             boolean hasPropOverride = pProvider != null || pAntiFraud != null || pNoMemAlert != null;
+
+            // Primary modern source: libxposed remote preferences (zero ContentResolver IPC).
+            SharedPreferences rp = remotePrefs;
+            if (rp == null) {
+                rp = XposedCompat.getRemotePreferences(Settings.PREFS);
+                if (rp != null) {
+                    remotePrefs = rp;
+                    if (REMOTE_LISTENER_REGISTERED.compareAndSet(false, true)) {
+                        try {
+                            rp.registerOnSharedPreferenceChangeListener(REMOTE_LISTENER);
+                        } catch (Throwable ignore) {
+                            REMOTE_LISTENER_REGISTERED.set(false);
+                        }
+                    }
+                }
+            }
+            if (rp != null && applyRemotePrefs(rp, true)) {
+                String msg = "config <- remote prefs: " + summary();
+                android.util.Log.i("NormsgProbe", msg);
+                safeXLog(msg);
+                return;
+            }
 
             if (!PROVIDER_UNAVAILABLE.get()) {
                 Context ctx = app();
@@ -174,31 +246,6 @@ public final class Config {
             if (pAntiFraud != null) af = pAntiFraud;
             if (pNoMemAlert != null) nma = pNoMemAlert;
 
-            // Fallback: LSPosed New XSharedPreferences when ConfigProvider is unreachable.
-            if (!res && !hasPropOverride) {
-                try {
-                    XSharedPreferences xsp = cachedXsp;
-                    if (xsp == null) {
-                        xsp = new XSharedPreferences(Settings.PKG, Settings.PREFS);
-                        cachedXsp = xsp;
-                    }
-                    xsp.reload();
-                    if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                        prov = xsp.getBoolean(Settings.KEY_PROVIDER, true);
-                        af = xsp.getBoolean(Settings.KEY_ANTI_FRAUD, true);
-                        nma = xsp.getBoolean(Settings.KEY_PM_NO_MEM_ALERT, false);
-                        CONSECUTIVE_FAILURES.set(0);
-                        res = true;
-                        SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
-                        String msg = "config <- XSharedPreferences: " + summary();
-                        android.util.Log.i("NormsgProbe", msg);
-                        safeXLog(msg);
-                    }
-                } catch (Throwable t) {
-                    warnThrottled(now, CONSECUTIVE_FAILURES.get(), "config XSharedPreferences failed: " + t);
-                }
-            }
-
             if (hasPropOverride) {
                 SNAPSHOT.set(new Snapshot(true, prov, af, nma, va));
                 if (!res) {
@@ -227,10 +274,7 @@ public final class Config {
     }
 
     private static void safeXLog(String msg) {
-        try {
-            XposedBridge.log("NormsgProbe: " + msg);
-        } catch (Throwable ignore) {
-        }
+        XposedCompat.log(msg);
     }
 
     /** Three-state property read: null when unset, boolean for 1/true or 0/false. */

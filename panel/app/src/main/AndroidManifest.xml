@@ -7,6 +7,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="Ohide"
+        android:description="@string/module_description"
         android:theme="@style/Theme.NormsgGuard">
 
         <activity
@@ -30,19 +31,6 @@
             android:name=".ConfigProvider"
             android:authorities="dev.probe.normsg.config"
             android:exported="true" />
-
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:value="OPPO 手机管家增强与家庭守护安装风险事件拦截（精简版，可与原版 wxhelper_zygisk_hide 无冲突搭配）" />
-        <meta-data
-            android:name="xposedminversion"
-            android:value="93" />
-        <meta-data
-            android:name="xposedscope"
-            android:resource="@array/xposedscope" />
     </application>
 
 </manifest>

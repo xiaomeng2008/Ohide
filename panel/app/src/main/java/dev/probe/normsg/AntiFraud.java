@@ -9,10 +9,6 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-
 /**
  * Blocks the OPPO phone manager's anti-fraud *reporting* path.
  *
@@ -62,16 +58,16 @@ final class AntiFraud {
 
     private static void silenceStaticVoid(ClassLoader cl, String cls, Set<String> only) {
         try {
-            Class<?> c = XposedHelpers.findClass(cls, cl);
+            Class<?> c = XposedCompat.findClass(cls, cl);
             int n = 0;
             for (Method m : c.getDeclaredMethods()) {
                 if (!Modifier.isStatic(m.getModifiers())) continue;
                 if (m.getReturnType() != void.class) continue;
                 if (only != null && !only.contains(m.getName())) continue;
                 final String label = cls.substring(cls.lastIndexOf('.') + 1) + "#" + m.getName();
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
+                    protected void before(XposedCompat.Param p) {
                         if (!Config.isAntiFraud()) return;
                         p.setResult(null);
                         Log.w(TAG, "AFB silence " + label);
@@ -87,16 +83,16 @@ final class AntiFraud {
 
     private static void hookTrackSink(ClassLoader cl) {
         try {
-            Class<?> c = XposedHelpers.findClass(CLS_TRACK_API, cl);
+            Class<?> c = XposedCompat.findClass(CLS_TRACK_API, cl);
             int n = 0;
             for (Method m : c.getDeclaredMethods()) {
                 if (!"E".equals(m.getName())) continue;
                 Class<?>[] ps = m.getParameterTypes();
                 if (ps.length < 2 || ps[0] != String.class || ps[1] != String.class) continue;
                 if (m.getReturnType() != void.class) continue;
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
+                    protected void before(XposedCompat.Param p) {
                         if (!Config.isAntiFraud()) return;
                         Object appId = p.args[0];
                         Object event = p.args[1];
@@ -120,16 +116,16 @@ final class AntiFraud {
      */
     private static void hookDrsTrackSink(ClassLoader cl) {
         try {
-            Class<?> c = XposedHelpers.findClass("com.oplus.drs.track.TrackWrapper", cl);
+            Class<?> c = XposedCompat.findClass("com.oplus.drs.track.TrackWrapper", cl);
             int n = 0;
             for (Method m : c.getDeclaredMethods()) {
                 if (!"track".equals(m.getName())) continue;
                 Class<?>[] ps = m.getParameterTypes();
                 if (ps.length < 2 || ps[0] != String.class || ps[1] != String.class) continue;
                 if (m.getReturnType() != void.class) continue;
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                XposedCompat.hookMethod(m, new XposedCompat.HookCallback() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam p) {
+                    protected void before(XposedCompat.Param p) {
                         if (!Config.isAntiFraud()) return;
                         Object group = p.args[0];
                         Object event = p.args[1];

@@ -4,9 +4,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
-
 /**
  * FamilyGuard receives "安装风险应用" security events from SecurityGuard through its provider.
  * Drop package-installer events before they are stored so installing an app does not leave a
@@ -23,10 +20,10 @@ final class FamilyGuardBlock {
 
     static void install(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(PROVIDER, cl, "insertSecurityEvent",
-                    Uri.class, Bundle.class, new XC_MethodHook() {
+            XposedCompat.findAndHookMethod(PROVIDER, cl, "insertSecurityEvent",
+                    Uri.class, Bundle.class, new XposedCompat.HookCallback() {
                         @Override
-                        protected void beforeHookedMethod(MethodHookParam p) {
+                        protected void before(XposedCompat.Param p) {
                             if (!BoostFlags.familyGuard()) return;
                             Bundle b = p.args.length > 1 && p.args[1] instanceof Bundle
                                     ? (Bundle) p.args[1] : null;
