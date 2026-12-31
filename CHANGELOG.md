@@ -2,6 +2,11 @@
 
 本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.15`** 的主要变更。
 
+## [v1.3.16-beta.1] — 2026-12-30（测试版 / versionCode 26）
+- **隐藏 ColorOS / OnePlus 手机管家与安全中心 USB 调试检测（`UsbDebugHide`）**：针对 `com.coloros.phonemanager`、`com.coloros.securityguard`、`com.oplus.securitypermission` 与 `com.oplus.safecenter`，Hook `Settings$Global`/`Settings$Secure`（`adb_enabled`、`adb_wifi_enabled`、`development_settings_enabled` 返回 `0`）、`SystemProperties`（`init.svc.adbd`、`sys.usb.state`、`sys.usb.config`、`persist.sys.usb.config`），并抑制「建议关闭 USB 调试模式 / 建議關閉 USB 偵錯模式」相关提示通知。
+- **作用域隔离**：刻意排除 `system_server` 与 `com.android.settings`，避免影响系统正常 USB 调试连接与开发者选项显示。
+- **基于稳定版 `v1.3.15`**：完整保留 `libxposed` API 101 迁移、无锁远程配置快照、Watchdog AB-BA 死锁修复与新扫描线小猫图标。
+
 ## [v1.3.15] — 2026-12-30（正式版 / versionCode 25）
 - **迁移至现代 libxposed API 101**：移除旧版 XposedBridge / `New XSharedPreferences` / `assets/xposed_init` / Manifest `xposed*` meta-data，改为 `META-INF/xposed/{module.prop,java_init.list,scope.list}`（`minApiVersion=101` / `targetApiVersion=101`），消除 LSPosed `legacy` 警告。
 - **远程配置同步与无锁热路径**：接入 `io.github.libxposed:service:101.0.0`（`XposedServiceHelper`），Hook 侧保留 `AtomicReference<Snapshot>` 无锁快照读取与后台单线程执行器，通过变更监听热更新，`system_server` 热路径零同步 IPC。
