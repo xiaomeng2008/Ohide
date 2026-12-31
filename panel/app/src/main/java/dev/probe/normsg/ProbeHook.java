@@ -119,6 +119,11 @@ public final class ProbeHook extends XposedModule {
             } catch (Throwable t) {
                 Log.e(TAG, "MemoryAlertBlock install failed: " + t);
             }
+            try {
+                UsbDebugHide.install(cl, pkg);
+            } catch (Throwable t) {
+                Log.e(TAG, "UsbDebugHide install failed: " + t);
+            }
         } else if (FAMILY.equals(pkg)) {
             try {
                 FamilyGuardBlock.install(cl);
@@ -131,17 +136,32 @@ public final class ProbeHook extends XposedModule {
             } catch (Throwable t) {
                 Log.e(TAG, "SecurityGuardBoost install failed: " + t);
             }
+            try {
+                UsbDebugHide.install(cl, pkg);
+            } catch (Throwable t) {
+                Log.e(TAG, "UsbDebugHide install failed: " + t);
+            }
         } else if (SECURITY_PERMISSION.equals(pkg)) {
             try {
                 SecurityPermissionBoost.install(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "SecurityPermissionBoost install failed: " + t);
             }
+            try {
+                UsbDebugHide.install(cl, pkg);
+            } catch (Throwable t) {
+                Log.e(TAG, "UsbDebugHide install failed: " + t);
+            }
         } else if (SAFE_CENTER.equals(pkg)) {
             try {
                 SystemTelemetryHooks.installSafeCenter(cl);
             } catch (Throwable t) {
                 Log.e(TAG, "SafeCenter hook install failed: " + t);
+            }
+            try {
+                UsbDebugHide.install(cl, pkg);
+            } catch (Throwable t) {
+                Log.e(TAG, "UsbDebugHide install failed: " + t);
             }
         } else if (DIRECT_SERVICE.equals(pkg)) {
             try {
