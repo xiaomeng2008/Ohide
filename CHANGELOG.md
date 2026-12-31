@@ -1,6 +1,13 @@
 # 更新日志
 
-本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.14`** 的主要变更。
+本文件记录 **Ohide** 自 `v1.3.0` 至正式版 **`v1.3.15`** 的主要变更。
+
+## [v1.3.15] — 2026-12-30（正式版 / versionCode 25）
+- **迁移至现代 libxposed API 101**：移除旧版 XposedBridge / `New XSharedPreferences` / `assets/xposed_init` / Manifest `xposed*` meta-data，改为 `META-INF/xposed/{module.prop,java_init.list,scope.list}`（`minApiVersion=101` / `targetApiVersion=101`），消除 LSPosed `legacy` 警告。
+- **远程配置同步与无锁热路径**：接入 `io.github.libxposed:service:101.0.0`（`XposedServiceHelper`），Hook 侧保留 `AtomicReference<Snapshot>` 无锁快照读取与后台单线程执行器，通过变更监听热更新，`system_server` 热路径零同步 IPC。
+- **修复 Watchdog AB-BA 死锁**：避免 Hook 持锁调用 `ContentResolver` 引发 `system_server` 软重启，补充 `Binder.clearCallingIdentity()`、熔断与指数退避重试。
+- **全新启动图标**：更换为纯黑 `#060808` 背景的居中单色扫描线小猫图标。
+- **精准 28 项作用域与精简封装**：`scope.list` 使用 `system` + 27 个系统包，新增 `XposedCompat` 适配层并清理无用旧入口。
 
 ## [v1.3.15-beta.2] — 2026-12-30（测试版 / versionCode 24）
 - **迁移至现代 libxposed API 101**：移除旧版 XposedBridge / `New XSharedPreferences` / `assets/xposed_init` / Manifest `xposed*` meta-data，改为 `META-INF/xposed/{module.prop,java_init.list,scope.list}`（`minApiVersion=101` / `targetApiVersion=101`），不再触发 LSPosed `legacy` 标记警告。
